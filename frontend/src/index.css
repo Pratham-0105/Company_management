@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body { @apply bg-ink-50 text-ink-900 antialiased; font-feature-settings: "cv02", "cv03", "cv04"; }
+  ::selection { background: #2563eb; color: #fff; }
+  * { scrollbar-width: thin; scrollbar-color: #c3cad4 transparent; }
+  *::-webkit-scrollbar { width: 6px; height: 6px; }
+  *::-webkit-scrollbar-thumb { background: #c3cad4; border-radius: 999px; }
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-400
+      focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-ink-50 disabled:text-ink-400;
+  }
+  .label { @apply mb-1.5 block text-[13px] font-medium text-ink-700; }
+  .card { @apply rounded-xl border border-ink-200 bg-white shadow-panel; }
+  .th { @apply px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider text-ink-500; }
+  .td { @apply px-4 py-3 text-sm text-ink-800; }
+}
+
+@keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.animate-fadeUp { animation: fadeUp .18s ease-out both; }
+@keyframes shimmer { from { background-position: -400px 0; } to { background-position: 400px 0; } }
+.skeleton { background: linear-gradient(90deg, #eceef0 25%, #f6f7f8 50%, #eceef0 75%); background-size: 800px 100%; animation: shimmer 1.4s infinite linear; }

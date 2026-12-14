@@ -1,0 +1,45 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: cw-mongo
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - cw-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    container_name: cw-backend
+    restart: unless-stopped
+    profiles: ["app"]
+    env_file: ./backend/.env
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/company-workspace
+      STORAGE_LOCAL_PATH: /data/storage
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - cw-storage:/data/storage
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    container_name: cw-frontend
+    restart: unless-stopped
+    profiles: ["app"]
+    ports:
+      - "127.0.0.1:5173:4173"
+    depends_on:
+      - backend
+
+volumes:
+  cw-mongo-data:
+  cw-storage:

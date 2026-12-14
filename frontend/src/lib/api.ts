@@ -1,0 +1,91 @@
+export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "http://localhost:5050";
+
+export class ApiError extends Error {
+  status: number; code: string; details?: unknown;
+  constructor(message: string, status: number, code = "ERROR", details?: unknown) {
+    super(message); this.status = status; this.code = code; this.details = details;
+  }
+}
+
+let refreshPromise: Promise<boolean> | null = null;
+async function tryRefresh(): Promise<boolean> {
+  if (!refreshPromise) {
+    refreshPromise = fetch(`${API_BASE}/api/auth/refresh`, { method: "POST", credentials: "include", headers: { "x-csrf-protection": "1" } })
+      .then((r) => r.ok)
+      .catch(() => false)
+      .finally(() => { refreshPromise = null; });
+  }
+  return refreshPromise;
+}
+
+const AUTH_PATHS = ["/api/auth/login", "/api/auth/refresh", "/api/auth/google", "/api/auth/accept-invite"];
+
+interface RequestOpts {
+  method?: string; body?: unknown; form?: FormData; raw?: boolean; retryAuth?: boolean;
+}
+
+export async function apiRequest<T = any>(path: string, opts: RequestOpts = {}): Promise<T> {
+  const method = opts.method ?? "GET";
+  const headers: Record<string, string> = {};
+  if (method !== "GET") headers["x-csrf-protection"] = "1";
+  let body: BodyInit | undefined;
+  if (opts.form) body = opts.form;
+  else if (opts.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.body); }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { method, headers, credentials: "include", body });
+  } catch {
+    throw new ApiError("Cannot reach the server. Check that the backend is running.", 0, "NETWORK_ERROR");
+  }
+
+  if (res.status === 401 && opts.retryAuth !== false && !AUTH_PATHS.some((p) => path.startsWith(p))) {
+    const refreshed = await tryRefresh();
+    if (refreshed) return apiRequest<T>(path, { ...opts, retryAuth: false });
+  }
+
+  if (opts.raw) {
+    if (!res.ok) throw await toApiError(res);
+    return res as T;
+  }
+
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || payload.success === false) {
+    const err = payload?.error ?? {};
+    throw new ApiError(err.message ?? (res.status === 401 ? "Session expired. Please sign in again." : "Request failed"), res.status, err.code ?? "ERROR", err.details);
+  }
+  return payload.data as T;
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  const payload = await res.json().catch(() => ({}));
+  const err = payload?.error ?? {};
+  return new ApiError(err.message ?? `Request failed (${res.status})`, res.status, err.code ?? "ERROR", err.details);
+}
+
+export const api = {
+  get: <T = any>(path: string) => apiRequest<T>(path),
+  post: <T = any>(path: string, body?: unknown) => apiRequest<T>(path, { method: "POST", body }),
+  patch: <T = any>(path: string, body?: unknown) => apiRequest<T>(path, { method: "PATCH", body }),
+  del: <T = any>(path: string) => apiRequest<T>(path, { method: "DELETE" }),
+  postForm: <T = any>(path: string, form: FormData) => apiRequest<T>(path, { method: "POST", form }),
+  patchForm: <T = any>(path: string, form: FormData) => apiRequest<T>(path, { method: "PATCH", form }),
+};
+
+export const resolveUrl = (url: string): string => {
+  if (!url) return url;
+  if (url.startsWith("/api/")) return `${API_BASE}${url}`;
+  return url;
+};
+
+/** Download a company file through the authorized backend stream (returns object URL). */
+export async function downloadFileObjectUrl(fileId: string, preview = false): Promise<string> {
+  const res = await apiRequest<Response>(`/api/files/${fileId}/download${preview ? "?preview=1" : ""}`, { raw: true, retryAuth: true });
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+export async function triggerDownload(url: string, filename: string) {
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+}

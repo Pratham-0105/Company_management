@@ -573,16 +573,72 @@ function MessageRow({ message: m, grouped, replyPreview, canModerate, onReply, o
   }, [m.reactions, user?.id]);
 
   if (m.deleted) {
-    return <div className="px-2 py-1 text-[13px] italic text-ink-300">This message was deleted.</div>;
+    return (
+      <div className={cn("px-2 py-1 text-[13px] italic text-ink-300", own && "text-right")}>
+        This message was deleted.
+      </div>
+    );
   }
+
+  const editForm = (
+    <form className={cn("mt-1", own && "w-64 max-w-[70vw]")} onSubmit={async (e) => { e.preventDefault(); try { await onEdit(editing!); setEditing(null); } catch (err) { toast(errMessage(err), "error"); } }}>
+      <Textarea rows={2} value={editing ?? ""} onChange={(e) => setEditing(e.target.value)} autoFocus />
+      <div className={cn("mt-1.5 flex gap-2", own && "justify-end")}>
+        <Button type="submit" size="sm" variant={own ? "secondary" : "primary"}>Save</Button>
+        <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
+      </div>
+    </form>
+  );
+  const attachmentsRow = m.attachments.length > 0 && (
+    <div className={cn("mt-1.5 flex flex-wrap gap-1.5", own && "justify-end")}>
+      {m.attachments.map((fid) => <AttachmentChip key={fid} fileId={fid} />)}
+    </div>
+  );
+  const reactionsRow = groupedReactions.length > 0 && (
+    <div className={cn("mt-1.5 flex flex-wrap gap-1", own && "justify-end")}>
+      {groupedReactions.map(([emoji, info]) => (
+        <button key={emoji} onClick={() => onReact(emoji)} className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs", info.mine ? "border-brand-500 bg-brand-50" : "border-ink-200 bg-white hover:bg-ink-50")}>
+          {emoji} <span className="font-medium text-ink-600">{info.count}</span>
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className={cn("group relative rounded-lg px-2 py-1 hover:bg-ink-50", grouped ? "mt-0" : "mt-3")}>
-      {replyPreview && (
+      {replyPreview && (own ? (
+        <div className="mb-1 ml-auto mr-11 max-w-[78%] border-r-2 border-brand-300 pr-2 text-right text-xs text-ink-400 sm:max-w-[65%]">
+          <span className="font-medium">{replyPreview.sender?.fullName}:</span> {(replyPreview.body || "(attachment)").slice(0, 90)}
+        </div>
+      ) : (
         <div className="mb-1 ml-11 border-l-2 border-ink-200 pl-2 text-xs text-ink-400">
           <span className="font-medium">{replyPreview.sender?.fullName}:</span> {(replyPreview.body || "(attachment)").slice(0, 90)}
         </div>
-      )}
+      ))}
+      {own ? (
+        <div className="flex flex-row-reverse gap-2.5">
+          {!grouped ? (
+            <Avatar name={m.sender?.fullName ?? "?"} avatarUrl={m.sender?.avatarUrl} size="sm" className="mt-0.5" />
+          ) : (
+            <span className="flex w-8 shrink-0 pl-1 pt-1 text-[10px] text-transparent group-hover:text-ink-400">{fmtTime(m.createdAt)}</span>
+          )}
+          <div className="min-w-0 max-w-[78%] sm:max-w-[65%]">
+            <div className="rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-white shadow-sm">
+              {!grouped && (
+                <p className="mb-0.5 text-right text-[11px] text-white/70">
+                  {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
+                  {m.pinned && <Pin className="ml-1.5 inline h-3 w-3 text-amber-300" />}
+                </p>
+              )}
+              {editing !== null ? editForm : (
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-white">{m.body}</p>
+              )}
+              {attachmentsRow}
+            </div>
+            {reactionsRow}
+          </div>
+        </div>
+      ) : (
       <div className="flex gap-2.5">
         {!grouped ? (
           <Avatar name={m.sender?.fullName ?? "?"} avatarUrl={m.sender?.avatarUrl} size="sm" className="mt-0.5" />
@@ -597,36 +653,17 @@ function MessageRow({ message: m, grouped, replyPreview, canModerate, onReply, o
               {m.pinned && <Pin className="ml-1.5 inline h-3 w-3 text-amber-600" />}
             </p>
           )}
-          {editing !== null ? (
-            <form className="mt-1" onSubmit={async (e) => { e.preventDefault(); try { await onEdit(editing); setEditing(null); } catch (err) { toast(errMessage(err), "error"); } }}>
-              <Textarea rows={2} value={editing} onChange={(e) => setEditing(e.target.value)} autoFocus />
-              <div className="mt-1.5 flex gap-2">
-                <Button type="submit" size="sm">Save</Button>
-                <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(null)}>Cancel</Button>
-              </div>
-            </form>
-          ) : (
+          {editing !== null ? editForm : (
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-800">{m.body}</p>
           )}
-          {m.attachments.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {m.attachments.map((fid) => <AttachmentChip key={fid} fileId={fid} />)}
-            </div>
-          )}
-          {groupedReactions.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {groupedReactions.map(([emoji, info]) => (
-                <button key={emoji} onClick={() => onReact(emoji)} className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs", info.mine ? "border-brand-500 bg-brand-50" : "border-ink-200 bg-white hover:bg-ink-50")}>
-                  {emoji} <span className="font-medium text-ink-600">{info.count}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {attachmentsRow}
+          {reactionsRow}
         </div>
       </div>
+      )}
 
       {/* Hover actions */}
-      <div className="absolute -top-3 right-3 hidden items-center gap-0.5 rounded-lg border border-ink-200 bg-white px-1 py-0.5 shadow-md group-hover:flex">
+      <div className={cn("absolute -top-3 hidden items-center gap-0.5 rounded-lg border border-ink-200 bg-white px-1 py-0.5 shadow-md group-hover:flex", own ? "left-3" : "right-3")}>
         <div className="relative">
           <button className="rounded-md p-1.5 text-ink-500 hover:bg-ink-100" title="React" onClick={() => setEmojiOpen((v) => !v)}><Smile className="h-4 w-4" /></button>
           {emojiOpen && (

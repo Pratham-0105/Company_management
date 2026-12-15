@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
+import "../config/env.js"; // loads backend/.env into process.env
 
 /**
  * One-time Google Drive authorization: obtains a refresh token for the

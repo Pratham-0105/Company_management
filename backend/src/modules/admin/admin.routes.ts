@@ -125,7 +125,12 @@ adminRouter.post("/integrations/:provider/test", requirePermission("settings.man
   }
   if (provider === "smtp") {
     if (!isMailConfigured()) throw badRequest("SMTP is not configured (set SMTP_HOST/PORT/USER/PASS/FROM)");
-    await verifySmtp();
+    try {
+      await verifySmtp();
+    } catch (e) {
+      // Surface Brevo/SMTP's reason (e.g. 535 auth failed, 525 unauthorized IP) instead of a generic 500.
+      throw badRequest(`SMTP check failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
     return ok(res, { provider: "smtp", healthy: true });
   }
   if (provider === "google_oauth") {

@@ -11,8 +11,18 @@ import { CompanySettings } from "../models/System.js";
  */
 
 let transporter: Transporter | null | undefined;
+/** Mail is configured if a Brevo API key (HTTPS — works on Render free, where SMTP ports are blocked) or SMTP settings are present. */
 export function isMailConfigured(): boolean {
-  return !!env.smtp.host;
+  return !!env.brevoApiKey || !!env.smtp.host;
+}
+export function mailProviderName(): string {
+  return env.brevoApiKey ? "brevo-api" : env.smtp.host ? "smtp" : "none";
+}
+function parseSender(): { email: string; name: string } {
+  const from = env.smtp.from || "";
+  const m = from.match(/^(.*?)\s*<([^>]+)>\s*$/);
+  if (m) return { name: m[1].trim() || "Company Workspace", email: m[2].trim() };
+  return { name: "Company Workspace", email: from.includes("@") ? from.trim() : env.smtp.user || "" };
 }
 function getTransporter(): Transporter | null {
   if (transporter !== undefined) return transporter;
@@ -26,9 +36,49 @@ function getTransporter(): Transporter | null {
   return transporter;
 }
 
+/** Brevo HTTP API (port 443) — the Render-free-compatible path: Render blocks outbound SMTP ports 25/465/587 on free services. */
+async function brevoApiSend(opts: { to: string; subject: string; text: string; html?: string }): Promise<SendResult> {
+  const sender = parseSender();
+  try {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": env.brevoApiKey, "accept": "application/json", "content-type": "application/json" },
+      body: JSON.stringify({
+        sender,
+        to: [{ email: opts.to }],
+        subject: opts.subject,
+        textContent: opts.text,
+        htmlContent: opts.html,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      console.error(`[mail] Brevo API ${res.status} for "${opts.subject}" to ${opts.to}: ${body.slice(0, 300)}`);
+      return { sent: false, error: `Brevo API ${res.status}: ${body.slice(0, 200)}` };
+    }
+    console.log(`[mail:brevo-api] sent "${opts.subject}" to ${opts.to}`);
+    return { sent: true };
+  } catch (e) {
+    console.error(`[mail:brevo-api] failed "${opts.subject}" to ${opts.to}:`, e);
+    return { sent: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function verifySmtp(): Promise<void> {
+  if (env.brevoApiKey) {
+    const res = await fetch("https://api.brevo.com/v3/account", {
+      headers: { "api-key": env.brevoApiKey, "accept": "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`Brevo API check failed (${res.status}): ${body.slice(0, 200)}`);
+    }
+    return;
+  }
   const t = getTransporter();
-  if (!t) throw new Error("SMTP is not configured (set SMTP_HOST in backend/.env)");
+  if (!t) throw new Error("Mail is not configured (set BREVO_API_KEY or SMTP_HOST in backend/.env)");
   await t.verify();
 }
 
@@ -45,6 +95,8 @@ async function companyName(): Promise<string> {
 export interface SendResult { sent: boolean; error?: string }
 
 export async function sendMail(opts: { to: string; subject: string; text: string; html?: string; devLink?: string }): Promise<SendResult> {
+  // Brevo HTTP API first when configured (works everywhere, incl. Render free where SMTP ports are blocked).
+  if (env.brevoApiKey) return brevoApiSend(opts);
   const t = getTransporter();
   if (!t) {
     if (!env.isProd) {

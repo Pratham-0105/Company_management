@@ -32,6 +32,7 @@ export const env = {
   storageLocalPath: process.env.STORAGE_LOCAL_PATH ?? "./storage-data",
   maxFileMb: num(process.env.MAX_FILE_MB, 25),
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+  brevoApiKey: process.env.BREVO_API_KEY ?? "",
   smtp: {
     host: process.env.SMTP_HOST ?? "",
     port: num(process.env.SMTP_PORT, 587),

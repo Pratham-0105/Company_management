@@ -18,6 +18,8 @@ import { CompanySettings } from "../src/models/System.js";
 import { LocalStorageProvider } from "../src/services/storage/local.js";
 import { initSockets } from "../src/sockets/index.js";
 import { ensureBootstrap } from "../src/lib/bootstrap.js";
+import { env } from "../src/config/env.js";
+import { sendMail } from "../src/lib/mail.js";
 
 const TEST_URI = process.env.TEST_MONGODB_URI ?? "mongodb://localhost:27017/company-workspace-test";
 const PW = "TestPass123!";
@@ -47,6 +49,9 @@ async function makeUser(email: string, roleCode: string, opts: { department?: st
 }
 
 before(async () => {
+  // Never send real email from tests, even if the developer's backend/.env has SMTP configured.
+  (env.smtp as any).host = "";
+  (env as any).brevoApiKey = "";
   await connectDb(TEST_URI);
   await mongoose.connection.dropDatabase();
   for (const p of PERMISSIONS) await PermissionDoc.updateOne({ code: p.code }, { $set: { label: p.label, group: p.group } }, { upsert: true });
@@ -120,6 +125,36 @@ test("bootstrap (AUTO_SEED path) is idempotent and creates a loginable Super Adm
   // Original password still works (re-running bootstrap must not reset it)
   const login = await request(app).post("/api/auth/login").set(CSRF).send({ email: "boot@test.local", password: PW });
   assert.equal(login.status, 200);
+});
+
+test("brevo api provider: sendMail posts to api.brevo.com with api-key header (mocked fetch, no network)", async () => {
+  const origFetch = globalThis.fetch;
+  const origKey = env.brevoApiKey;
+  const origFrom = env.smtp.from;
+  let captured: any = null;
+  (globalThis as any).fetch = async (url: string, init: any) => {
+    captured = { url: String(url), init };
+    return new Response(JSON.stringify({ messageId: "test-123" }), { status: 201, headers: { "content-type": "application/json" } });
+  };
+  try {
+    (env as any).brevoApiKey = "xkeysib-testkey";
+    env.smtp.from = "Company Workspace <swamverseinfotek@gmail.com>";
+    const r = await sendMail({ to: "emp@example.com", subject: "You're invited", text: "hello", html: "<p>hello</p>" });
+    assert.equal(r.sent, true);
+    assert.equal(captured.url, "https://api.brevo.com/v3/smtp/email");
+    assert.equal(captured.init.method, "POST");
+    assert.equal(captured.init.headers["api-key"], "xkeysib-testkey");
+    const body = JSON.parse(captured.init.body);
+    assert.equal(body.sender.email, "swamverseinfotek@gmail.com");
+    assert.equal(body.sender.name, "Company Workspace");
+    assert.deepEqual(body.to, [{ email: "emp@example.com" }]);
+    assert.equal(body.subject, "You're invited");
+    assert.equal(body.textContent, "hello");
+  } finally {
+    globalThis.fetch = origFetch;
+    (env as any).brevoApiKey = origKey;
+    env.smtp.from = origFrom;
+  }
 });
 
 test("critical scenarios (sequential)", async (t) => {

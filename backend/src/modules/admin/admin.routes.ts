@@ -111,7 +111,7 @@ adminRouter.get("/integrations", requirePermission("settings.manage"), asyncHand
     { provider: "storage_s3", label: "S3 / Cloudflare R2 storage", enabled: env.storageProvider === "s3" || env.storageProvider === "r2", configured: !!env.s3.bucket, status: env.s3.bucket ? (env.storageProvider === "s3" ? (health.ok ? "healthy" : "error") : "configured") : "not_configured", detail: env.s3.bucket ? `Bucket: ${env.s3.bucket}` : "Set S3_BUCKET + STORAGE_PROVIDER=s3" },
     { provider: "storage_nextcloud", label: "Nextcloud storage", enabled: env.storageProvider === "nextcloud", configured: !!env.nextcloud.baseUrl, status: env.nextcloud.baseUrl ? "configured" : "not_configured", detail: env.nextcloud.baseUrl || "Set NEXTCLOUD_BASE_URL" },
     { provider: "google_oauth", label: "Google OAuth (login only)", enabled: !!env.googleClientId, configured: !!env.googleClientId, status: env.googleClientId ? "configured" : "not_configured", detail: "Authenticates employees only — never used for file ownership" },
-    { provider: "smtp", label: "SMTP email notifications", enabled: !!env.smtp.host, configured: !!env.smtp.host, status: env.smtp.host ? "configured" : "not_configured", detail: env.smtp.host ? `${env.smtp.host}:${env.smtp.port}` : "Set SMTP_HOST to enable email" },
+    { provider: "smtp", label: "Email notifications (Brevo API / SMTP)", enabled: isMailConfigured(), configured: isMailConfigured(), status: isMailConfigured() ? "configured" : "not_configured", detail: env.brevoApiKey ? "Brevo API over HTTPS (api.brevo.com) — works on Render free where SMTP ports are blocked" : env.smtp.host ? `${env.smtp.host}:${env.smtp.port}` : "Set BREVO_API_KEY (recommended) or SMTP_HOST to enable email" },
   ];
   ok(res, list.map((i) => ({ ...i, storedStatus: smap.get(i.provider)?.status ?? null })));
 }));
@@ -124,7 +124,7 @@ adminRouter.post("/integrations/:provider/test", requirePermission("settings.man
     return ok(res, { provider: s.name, healthy: true, usage: await s.usage() });
   }
   if (provider === "smtp") {
-    if (!isMailConfigured()) throw badRequest("SMTP is not configured (set SMTP_HOST/PORT/USER/PASS/FROM)");
+    if (!isMailConfigured()) throw badRequest("Mail is not configured (set BREVO_API_KEY or SMTP_HOST/PORT/USER/PASS/FROM)");
     try {
       await verifySmtp();
     } catch (e) {

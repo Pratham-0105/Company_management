@@ -41,3 +41,5 @@ services:
         value: ./storage-data
       - key: MAX_FILE_MB
         value: "25"
+      - key: BREVO_API_KEY
+        sync: false   # Brevo API key (xkeysib-...) — preferred on Render free (SMTP ports blocked there); see docs/EMAIL.md

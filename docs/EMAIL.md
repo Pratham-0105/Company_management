@@ -11,6 +11,15 @@ The app sends four kinds of mail from `backend/src/lib/mail.ts`:
 
 Google sign-in users are marked email-verified automatically (Google already verified the address).
 
+## ⭐ Render free tier: use the Brevo HTTP API (SMTP ports are blocked)
+
+Render **blocks outbound SMTP ports 25/465/587 on free web services** — connections hang and time out (`ETIMEDOUT`) even with perfect credentials. This is platform policy, not a config error. The fix is Brevo's HTTPS API (port 443), which the app uses automatically when `BREVO_API_KEY` is set:
+
+1. Brevo → **SMTP & API → API Keys** tab → **Generate a new API key** (starts `xkeysib-…`, shown once — copy it)
+2. Set env vars: `BREVO_API_KEY=<that key>` and keep `SMTP_FROM=Company Workspace <your verified sender email>` (the API uses it as the From address; the sender must be verified in Brevo → Settings → Senders)
+3. Redeploy → **Admin → Settings & Integrations → Email → Test** verifies via `GET /v3/account`
+4. SMTP vars may stay set as a fallback everywhere else; when `BREVO_API_KEY` is present it takes precedence. (Upgrading Render to a paid instance also unblocks SMTP ports 465/587.)
+
 ## Configure SMTP (pick one — both free)
 
 ### Option A — Brevo (recommended, no domain needed)

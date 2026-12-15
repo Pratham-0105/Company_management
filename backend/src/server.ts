@@ -10,9 +10,15 @@ async function main() {
   let lastErr: unknown;
   for (let attempt = 1; attempt <= 5; attempt++) {
     try { await connectDb(); break; }
-    catch (e) { lastErr = e; console.error(`[db] connection attempt ${attempt} failed, retrying…`); await new Promise((r) => setTimeout(r, 2000)); }
+    catch (e) {
+      lastErr = e;
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error(`[db] connection attempt ${attempt} failed: ${msg}`);
+      console.error("[db] hint: verify MONGODB_URI is set (no quotes/spaces), the DB user password is correct, and Atlas Network Access allows 0.0.0.0/0");
+      await new Promise((r) => setTimeout(r, 2000));
+    }
   }
-  if (!process.env.MONGODB_URI && lastErr) console.error(lastErr);
+  if (lastErr) console.error("[db] all connection attempts failed; starting in degraded mode (health shows disconnected):", lastErr instanceof Error ? lastErr.message : lastErr);
   if (process.env.AUTO_SEED === "true") {
     const boot = bootstrapEnv();
     if (!boot) {

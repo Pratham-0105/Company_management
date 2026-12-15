@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Hash, Lock, Paperclip, Pencil, Pin, Plus, Reply, Search, SendHorizonal, Settings2, Smile, Trash2, UserPlus, X } from "lucide-react";
+import { Check, CheckCheck, Hash, Lock, Paperclip, Pencil, Pin, Plus, Reply, Search, SendHorizonal, Settings2, Smile, Trash2, UserPlus, X } from "lucide-react";
 import { api, downloadFileObjectUrl, triggerDownload } from "../lib/api";
 import { getSocket } from "../lib/socket";
 import { useDepartments } from "../lib/hooks";
@@ -475,8 +475,12 @@ function ChatWindow({ selection, conversation, channel, onBack }: {
               {messages.map((m, i) => {
                 const prev = messages[i - 1];
                 const grouped = prev && prev.sender?.id === m.sender?.id && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60_000 && !m.deleted;
+                const readByOther = !showIdentity && m.sender?.id === user?.id && (() => {
+                  const others = (conversation?.members ?? []).filter((mem) => mem.user.id !== user?.id);
+                  return others.length > 0 && others.every((mem) => !!mem.lastReadAt && new Date(mem.lastReadAt).getTime() >= new Date(m.createdAt).getTime());
+                })();
                 return (
-                  <MessageRow key={m.id} message={m} grouped={!!grouped} showIdentity={showIdentity} replyPreview={m.replyTo ? messages.find((x) => x.id === m.replyTo) : undefined}
+                  <MessageRow key={m.id} message={m} grouped={!!grouped} showIdentity={showIdentity} readByOther={readByOther} replyPreview={m.replyTo ? messages.find((x) => x.id === m.replyTo) : undefined}
                     canModerate={canModerate} confirm={confirm}
                     onReply={() => setReplyTo(m)}
                     onReact={(emoji) => actMut.mutate(() => api.post(`/api/messages/${m.id}/reactions`, { emoji }))}
@@ -551,10 +555,11 @@ function AttachmentChip({ fileId, onRemove }: { fileId: string; onRemove?: () =>
   );
 }
 
-function MessageRow({ message: m, grouped, showIdentity, replyPreview, canModerate, onReply, onReact, onPin, onDelete, onEdit, confirm }: {
+function MessageRow({ message: m, grouped, showIdentity, readByOther, replyPreview, canModerate, onReply, onReact, onPin, onDelete, onEdit, confirm }: {
   message: MessageItem;
   grouped: boolean;
   showIdentity: boolean;
+  readByOther?: boolean;
   replyPreview?: MessageItem;
   canModerate: boolean;
   onReply: () => void; onReact: (e: string) => void; onPin: () => void; onDelete: () => void; onEdit: (t: string) => Promise<void>;
@@ -626,22 +631,32 @@ function MessageRow({ message: m, grouped, showIdentity, replyPreview, canModera
             <span className="flex w-8 shrink-0 pl-1 pt-1 text-[10px] text-transparent group-hover:text-ink-400">{fmtTime(m.createdAt)}</span>
           ))}
           <div className="min-w-0 max-w-[78%] sm:max-w-[65%]">
-            <div className="rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-white shadow-sm">
+            <div className="rounded-[20px] rounded-br-md bg-brand-600 px-3.5 py-2 text-white shadow-sm">
               {showIdentity && !grouped && (
                 <p className="mb-0.5 text-right text-[11px] text-white/70">
                   {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
                   {m.pinned && <Pin className="ml-1.5 inline h-3 w-3 text-amber-300" />}
                 </p>
               )}
-              {editing !== null ? editForm : (
-                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-white">{m.body}</p>
-              )}
-              {attachmentsRow}
-              {!showIdentity && (
-                <p className="mt-1 text-right text-[10px] text-white/60">
-                  {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
-                  {m.pinned && <Pin className="ml-1 inline h-3 w-3 text-amber-300" />}
-                </p>
+              {editing !== null ? editForm : !showIdentity ? (
+                <>
+                  {attachmentsRow}
+                  <div className="flex items-end gap-2">
+                    <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-white">{m.body}</p>
+                    <span className="flex shrink-0 items-center gap-0.5 pb-0.5 text-[10px] text-white/60">
+                      {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
+                      {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
+                      {readByOther
+                        ? <CheckCheck className="h-4 w-4 text-white" aria-label="Read" />
+                        : <Check className="h-4 w-4 text-white/50" aria-label="Sent" />}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-white">{m.body}</p>
+                  {attachmentsRow}
+                </>
               )}
             </div>
             {reactionsRow}
@@ -649,15 +664,19 @@ function MessageRow({ message: m, grouped, showIdentity, replyPreview, canModera
         </div>
       ) : !showIdentity ? (
         <div className="min-w-0 max-w-[78%] sm:max-w-[65%]">
-          <div className="rounded-2xl rounded-bl-md bg-ink-100 px-3.5 py-2">
+          <div className="rounded-[20px] rounded-bl-md bg-ink-100 px-3.5 py-2">
             {editing !== null ? editForm : (
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-800">{m.body}</p>
+              <>
+                {attachmentsRow}
+                <div className="flex items-end gap-2">
+                  <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-800">{m.body}</p>
+                  <span className="flex shrink-0 items-center gap-0.5 pb-0.5 text-[10px] text-ink-400">
+                    {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
+                    {m.pinned && <Pin className="h-3 w-3 text-amber-600" />}
+                  </span>
+                </div>
+              </>
             )}
-            {attachmentsRow}
-            <p className="mt-1 text-[10px] text-ink-400">
-              {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
-              {m.pinned && <Pin className="ml-1 inline h-3 w-3 text-amber-600" />}
-            </p>
           </div>
           {reactionsRow}
         </div>

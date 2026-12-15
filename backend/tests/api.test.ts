@@ -271,6 +271,11 @@ test("critical scenarios (sequential)", async (t) => {
     assert.equal((search.body.data.messages ?? []).length, 0);
     // head (member) can read
     assert.equal((await headAgent.get(`/api/conversations/${S.dmId}/messages`)).status, 200);
+    // Fetching marks delivered (WhatsApp-style receipts): eng now sees head in deliveredTo.
+    const engView = await engAgent.get(`/api/conversations/${S.dmId}/messages`);
+    const deliveredMsg = (engView.body.data.items ?? []).find((x: any) => x.body.includes("confidential-banana"));
+    assert.ok(deliveredMsg, "confidential message in eng view");
+    assert.ok((deliveredMsg.deliveredTo ?? []).includes(S.users.head), `expected deliveredTo to include head, got ${JSON.stringify(deliveredMsg.deliveredTo)}`);
     // Socket.IO: non-member refused room join; member can send and other member receives
     const mk = (token: string) => ioClient(`http://127.0.0.1:${port}`, { auth: { token }, transports: ["websocket"], reconnection: false });
     const salesSock: Socket = mk((await login("sales@test.local")).accessToken);

@@ -57,7 +57,8 @@ export default function MessagesPage() {
   // Socket: invalidate chat queries on new/updated/deleted messages (rooms joined in ChatWindow)
   useEffect(() => {
     const socket = getSocket();
-    const inv = () => {
+    const inv = (_payload?: unknown, ack?: unknown) => {
+      if (typeof ack === "function") (ack as (v: unknown) => void)({ ok: true });
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
       queryClient.invalidateQueries({ queryKey: ["channels"] });
       if (selection) queryClient.invalidateQueries({ queryKey: ["messages", selection.kind, selection.id] });
@@ -66,7 +67,8 @@ export default function MessagesPage() {
     socket.on("message:updated", inv);
     socket.on("message:deleted", inv);
     socket.on("message:read", inv);
-    return () => { socket.off("message:new", inv); socket.off("message:updated", inv); socket.off("message:deleted", inv); socket.off("message:read", inv); };
+    socket.on("message:delivered", inv);
+    return () => { socket.off("message:new", inv); socket.off("message:updated", inv); socket.off("message:deleted", inv); socket.off("message:read", inv); socket.off("message:delivered", inv); };
   }, [selection?.kind, selection?.id, queryClient]);
 
   const createDmMut = useMutation({
@@ -479,8 +481,10 @@ function ChatWindow({ selection, conversation, channel, onBack }: {
                   const others = (conversation?.members ?? []).filter((mem) => mem.user.id !== user?.id);
                   return others.length > 0 && others.every((mem) => !!mem.lastReadAt && new Date(mem.lastReadAt).getTime() >= new Date(m.createdAt).getTime());
                 })();
+                const otherUserId = (conversation?.members ?? []).find((mem) => mem.user.id !== user?.id)?.user.id;
+                const deliveredToOther = !showIdentity && m.sender?.id === user?.id && (!!readByOther || (!!otherUserId && (m.deliveredTo ?? []).includes(otherUserId)));
                 return (
-                  <MessageRow key={m.id} message={m} grouped={!!grouped} showIdentity={showIdentity} readByOther={readByOther} replyPreview={m.replyTo ? messages.find((x) => x.id === m.replyTo) : undefined}
+                  <MessageRow key={m.id} message={m} grouped={!!grouped} showIdentity={showIdentity} readByOther={readByOther} deliveredToOther={deliveredToOther} replyPreview={m.replyTo ? messages.find((x) => x.id === m.replyTo) : undefined}
                     canModerate={canModerate} confirm={confirm}
                     onReply={() => setReplyTo(m)}
                     onReact={(emoji) => actMut.mutate(() => api.post(`/api/messages/${m.id}/reactions`, { emoji }))}
@@ -555,11 +559,12 @@ function AttachmentChip({ fileId, onRemove }: { fileId: string; onRemove?: () =>
   );
 }
 
-function MessageRow({ message: m, grouped, showIdentity, readByOther, replyPreview, canModerate, onReply, onReact, onPin, onDelete, onEdit, confirm }: {
+function MessageRow({ message: m, grouped, showIdentity, readByOther, deliveredToOther, replyPreview, canModerate, onReply, onReact, onPin, onDelete, onEdit, confirm }: {
   message: MessageItem;
   grouped: boolean;
   showIdentity: boolean;
   readByOther?: boolean;
+  deliveredToOther?: boolean;
   replyPreview?: MessageItem;
   canModerate: boolean;
   onReply: () => void; onReact: (e: string) => void; onPin: () => void; onDelete: () => void; onEdit: (t: string) => Promise<void>;
@@ -647,8 +652,10 @@ function MessageRow({ message: m, grouped, showIdentity, readByOther, replyPrevi
                       {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
                       {m.pinned && <Pin className="h-3 w-3 text-amber-300" />}
                       {readByOther
-                        ? <CheckCheck className="h-4 w-4 text-white" aria-label="Read" />
-                        : <Check className="h-4 w-4 text-white/50" aria-label="Sent" />}
+                        ? <CheckCheck className="h-4 w-4 text-sky-300" aria-label="Seen" />
+                        : deliveredToOther
+                          ? <CheckCheck className="h-4 w-4 text-white/60" aria-label="Delivered" />
+                          : <Check className="h-4 w-4 text-white/40" aria-label="Sent" />}
                     </span>
                   </div>
                 </>

@@ -62,7 +62,7 @@ export interface ShareItem { id: string; targetType: string; target: string; gra
 export interface MessageItem {
   id: string; conversation: string | null; channel: string | null;
   sender: UserSummary | null; body: string; attachments: string[];
-  replyTo: string | null; mentions: string[]; reactions: { user: string; emoji: string }[];
+  replyTo: string | null; mentions: string[]; deliveredTo?: string[]; reactions: { user: string; emoji: string }[];
   pinned: boolean; editedAt: string | null; deleted?: boolean; createdAt: string;
 }
 export interface ConversationItem {

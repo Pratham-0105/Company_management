@@ -10,7 +10,7 @@ import { assertId, validId } from "../../middleware/sanitize.js";
 import { Channel, ChannelMember, Conversation, ConversationMember, Message } from "../../models/Communication.js";
 import { CompanySettings } from "../../models/System.js";
 import { Department } from "../../models/Organization.js";
-import { markChannelRead, markConversationRead, requireChannelAccess, requireConversationMember, sendMessageCore, serializeMessages, oid } from "./communication.service.js";
+import { markChannelRead, markConversationRead, markMessagesDelivered, requireChannelAccess, requireConversationMember, sendMessageCore, serializeMessages, oid } from "./communication.service.js";
 
 const rateMap = new Map<string, { count: number; resetAt: number }>();
 function rateCheck(userId: string) {
@@ -75,7 +75,13 @@ async function listMessagesHandler(ctx: AuthUserContext, kind: "conversation" | 
   if (query.search) filter.body = new RegExp(String(query.search).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
   if (query.pinned === "true") filter.pinned = true;
   const docs = await Message.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
+  // Fetching = delivered to this device (covers recipients who were offline at send time).
+  const newlyDelivered = await markMessagesDelivered(docs.map((d: any) => String(d._id)), ctx.id).catch(() => [] as string[]);
   const items = await serializeMessages(docs.reverse());
+  if (newlyDelivered.length) {
+    const { emitToRoom } = await import("../../lib/realtime.js");
+    emitToRoom(`${kind}:${id}`, "message:delivered", { messageIds: newlyDelivered, userId: ctx.id });
+  }
   return { items, member, hasMore: docs.length === limit };
 }
 

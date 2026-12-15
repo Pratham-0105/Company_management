@@ -2,7 +2,7 @@ import { Channel, ChannelMember, Conversation, ConversationMember, Message } fro
 import { FileRecord } from "../../models/Storage.js";
 import { forbidden, notFound } from "../../lib/errors.js";
 import { notifyMany } from "../../lib/notify.js";
-import { emitToRoom } from "../../lib/realtime.js";
+import { emitToRoom, getIo } from "../../lib/realtime.js";
 import { userSummaryMap, withSummary } from "../../lib/userSummary.js";
 import { canAccessFile } from "../files/files.service.js";
 import type { AuthUserContext } from "../../lib/permissions.js";
@@ -37,9 +37,28 @@ export function serializeMessage(m: any, summaries: Map<string, any>) {
     attachments: (m.attachments ?? []).map((a: any) => String(a._id ?? a)),
     replyTo: m.replyTo ? String(m.replyTo._id ?? m.replyTo) : null,
     mentions: (m.mentions ?? []).map((x: any) => String(x._id ?? x)),
+    deliveredTo: (m.deliveredTo ?? []).map((r: any) => String(r.user?._id ?? r.user)),
     reactions: (m.reactions ?? []).map((r: any) => ({ user: String(r.user?._id ?? r.user), emoji: r.emoji })),
     pinned: !!m.pinned, editedAt: m.editedAt ?? null, deleted: !!m.deletedAt, createdAt: m.createdAt,
   };
+}
+
+/** Mark messages as delivered to a user (idempotent). Returns ids newly marked. */
+export async function markMessagesDelivered(messageIds: string[], userId: string): Promise<string[]> {
+  if (!messageIds.length) return [];
+  const docs = await Message.find({ _id: { $in: messageIds } }).select("deliveredTo").lean();
+  const missing = docs.filter((d: any) => !(d.deliveredTo ?? []).some((r: any) => oid(r.user) === userId)).map((d: any) => String(d._id));
+  if (missing.length) {
+    await Message.bulkWrite(missing.map((_id) => ({
+      updateOne: { filter: { _id }, update: { $push: { deliveredTo: { user: userId, at: new Date() } } } },
+    })) as any);
+  }
+  return missing;
+}
+export async function markDeliveredForRoom(kind: "conversation" | "channel", roomId: string, userId: string): Promise<string[]> {
+  const filter = kind === "conversation" ? { conversation: roomId, sender: { $ne: userId } } : { channel: roomId, sender: { $ne: userId } };
+  const docs = await Message.find(filter).select("_id").lean();
+  return markMessagesDelivered(docs.map((d: any) => String(d._id)), userId);
 }
 
 export async function serializeMessages(docs: any[]) {
@@ -95,6 +114,32 @@ export async function sendMessageCore(input: SendInput) {
   if (input.conversationId) await Conversation.findByIdAndUpdate(input.conversationId, { lastMessageAt: msg.createdAt });
   const [serialized] = await serializeMessages([msg.toObject()]);
   emitToRoom(room, "message:new", serialized);
+
+  // Delivery receipts (WhatsApp-style ticks): ask each online recipient's client to ack
+  // receipt over their user room; an ack means delivered to their device. Fire-and-forget
+  // so the sender's response never waits on recipients. Offline recipients get marked
+  // delivered later when they fetch/join (REST list + socket join paths).
+  void (async () => {
+    try {
+      const io = getIo();
+      if (!io) return;
+      let recipientIds: string[] = [];
+      if (input.conversationId) {
+        const members = await ConversationMember.find({ conversation: input.conversationId, user: { $ne: ctx.id } }).select("user").lean();
+        recipientIds = members.map((m) => String(m.user));
+      } else if (input.channelId) {
+        const members = await ChannelMember.find({ channel: input.channelId, user: { $ne: ctx.id } }).select("user").lean();
+        recipientIds = members.map((m) => String(m.user));
+      }
+      await Promise.allSettled(recipientIds.map(async (uid) => {
+        try {
+          await io.to(`user:${uid}`).timeout(2500).emitWithAck("message:new", serialized);
+          const newly = await markMessagesDelivered([String(msg._id)], uid);
+          if (newly.length) emitToRoom(room, "message:delivered", { messageId: String(msg._id), userId: uid });
+        } catch { /* offline or no ack within timeout — fetch/join marking covers it */ }
+      }));
+    } catch { /* delivery tracking must never break sending */ }
+  })();
 
   // Notifications: mentions + other members (DMs/groups), channel mentions only.
   try {

@@ -79,7 +79,10 @@ export function AppLayout() {
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     };
-    const onMessage = () => {
+    const onMessage = (_payload?: unknown, ack?: unknown) => {
+      // Ack delivery-receipt requests (server emitWithAck to this user's room):
+      // acking means this device actually received the message.
+      if (typeof ack === "function") (ack as (v: unknown) => void)({ ok: true });
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
       queryClient.invalidateQueries({ queryKey: ["channels"] });
     };
@@ -88,12 +91,14 @@ export function AppLayout() {
     socket.on("task:assigned", onTask);
     socket.on("message:new", onMessage);
     socket.on("message:read", onMessage);
+    socket.on("message:delivered", onMessage);
     return () => {
       socket.off("notification:new", onNotif);
       socket.off("task:updated", onTask);
       socket.off("task:assigned", onTask);
       socket.off("message:new", onMessage);
       socket.off("message:read", onMessage);
+      socket.off("message:delivered", onMessage);
     };
   }, [user?.id, queryClient]); // eslint-disable-line react-hooks/exhaustive-deps
 

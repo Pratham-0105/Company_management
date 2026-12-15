@@ -47,6 +47,11 @@ const channelMemberSchema = new Schema({
 channelMemberSchema.index({ channel: 1, user: 1 }, { unique: true });
 export const ChannelMember = model("ChannelMember", channelMemberSchema);
 
+const deliveryReceipt = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  at: { type: Date, default: Date.now },
+}, { _id: false });
+
 const reaction = new Schema({
   user: { type: Schema.Types.ObjectId, ref: "User", required: true },
   emoji: { type: String, required: true, maxlength: 16 },
@@ -61,6 +66,7 @@ const messageSchema = new Schema({
   replyTo: { type: Schema.Types.ObjectId, ref: "Message", default: null },
   clientId: { type: String, default: null },
   mentions: [{ type: Schema.Types.ObjectId, ref: "User" }],
+  deliveredTo: { type: [deliveryReceipt], default: [] },
   reactions: { type: [reaction], default: [] },
   pinned: { type: Boolean, default: false },
   editedAt: Date,

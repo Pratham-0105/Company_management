@@ -5,7 +5,7 @@ import { loadAuthContext } from "../lib/context.js";
 import { setIo, emitToRoom } from "../lib/realtime.js";
 import { ChannelMember, ConversationMember } from "../models/Communication.js";
 import { Session } from "../models/User.js";
-import { markChannelRead, markConversationRead, sendMessageCore } from "../modules/communication/communication.service.js";
+import { markChannelRead, markConversationRead, markDeliveredForRoom, sendMessageCore } from "../modules/communication/communication.service.js";
 
 const onlineUsers = new Map<string, number>(); // userId -> socket count
 
@@ -48,6 +48,8 @@ export function initSockets(httpServer: HttpServer) {
         const member = await ConversationMember.findOne({ conversation: conversationId, user: ctx.id }).lean();
         if (!member) return ack?.({ error: "forbidden" });
         socket.join(`conversation:${conversationId}`);
+        const delivered = await markDeliveredForRoom("conversation", conversationId, ctx.id).catch(() => [] as string[]);
+        if (delivered.length) emitToRoom(`conversation:${conversationId}`, "message:delivered", { messageIds: delivered, userId: ctx.id });
         ack?.({ ok: true });
       } catch { ack?.({ error: "failed" }); }
     });
@@ -59,6 +61,8 @@ export function initSockets(httpServer: HttpServer) {
         const open = ch && ["public", "general"].includes(ch.type);
         if (!member && !open) return ack?.({ error: "forbidden" });
         socket.join(`channel:${channelId}`);
+        const delivered = await markDeliveredForRoom("channel", channelId, ctx.id).catch(() => [] as string[]);
+        if (delivered.length) emitToRoom(`channel:${channelId}`, "message:delivered", { messageIds: delivered, userId: ctx.id });
         ack?.({ ok: true });
       } catch { ack?.({ error: "failed" }); }
     });

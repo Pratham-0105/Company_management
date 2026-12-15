@@ -67,8 +67,8 @@ usersRouter.post("/me/avatar", requirePermission("users.update"), uploadAvatar.s
   if (!req.file) throw badRequest("No file uploaded");
   if (!req.file.mimetype.startsWith("image/")) throw badRequest("Avatar must be an image");
   const key = `avatars/${req.auth!.id}/${Date.now()}-${req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  await getStorage().put(key, req.file.buffer, req.file.mimetype);
-  await EmployeeProfile.updateOne({ user: req.auth!.id }, { avatarUrl: `/api/employees/${req.auth!.id}/avatar`, avatarStorageKey: key });
+  const stored = await getStorage().put(key, req.file.buffer, req.file.mimetype);
+  await EmployeeProfile.updateOne({ user: req.auth!.id }, { avatarUrl: `/api/employees/${req.auth!.id}/avatar`, avatarStorageKey: stored.key });
   ok(res, { user: await serializeUser(req.auth!.id) });
 }));
 usersRouter.get("/:id/avatar", asyncHandler(async (req, res) => {

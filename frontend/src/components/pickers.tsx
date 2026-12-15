@@ -121,8 +121,9 @@ export function summaryLabel(u: UserSummary | null | undefined): string {
 
 /** Modal to attach documents in chat: upload new files from this device (saved to company storage)
  *  or pick existing system files — recipients you send to are auto-granted download access by the backend. */
-export function FileAttachPicker({ open, onClose, selected, onToggle }: {
+export function FileAttachPicker({ open, onClose, selected, onToggle, conversationId, channelId }: {
   open: boolean; onClose: () => void; selected: string[]; onToggle: (id: string) => void;
+  conversationId?: string; channelId?: string;
 }) {
   const [q, setQ] = useState("");
   const [extraFiles, setExtraFiles] = useState<FileItem[]>([]);
@@ -138,12 +139,17 @@ export function FileAttachPicker({ open, onClose, selected, onToggle }: {
     if (!list?.length) return;
     setUploading(true);
     let okCount = 0;
+    const endpoint = conversationId
+      ? `/api/conversations/${conversationId}/attachments/upload`
+      : channelId
+        ? `/api/channels/${channelId}/attachments/upload`
+        : "/api/files/upload";
     for (const file of [...list]) {
       try {
         const form = new FormData();
         form.append("file", file);
-        form.append("visibility", "private"); // chat participants get a download grant on send
-        const res = await api.postForm<{ file: FileItem }>("/api/files/upload", form);
+        if (!conversationId && !channelId) form.append("visibility", "private"); // chat participants get a download grant on send
+        const res = await api.postForm<{ file: FileItem }>(endpoint, form);
         setExtraFiles((prev) => [res.file, ...prev.filter((x) => x.id !== res.file.id)]);
         if (!selected.includes(res.file.id)) onToggle(res.file.id);
         okCount++;

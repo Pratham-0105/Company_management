@@ -1,4 +1,5 @@
-import { Router } from "express";
+import { randomUUID } from "node:crypto";
+import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { auditFor } from "../../lib/audit.js";
 import { badRequest, forbidden, notFound, ok, ApiError, asyncHandler } from "../../lib/errors.js";
@@ -11,6 +12,67 @@ import { Channel, ChannelMember, Conversation, ConversationMember, Message } fro
 import { CompanySettings } from "../../models/System.js";
 import { Department } from "../../models/Organization.js";
 import { markChannelRead, markConversationRead, markMessagesDelivered, requireChannelAccess, requireConversationMember, sendMessageCore, serializeMessages, oid } from "./communication.service.js";
+import { EmployeeProfile } from "../../models/User.js";
+import { FileRecord, FileVersion } from "../../models/Storage.js";
+import { getStorage } from "../../services/storage/index.js";
+import { upload as chatUploadMiddleware, checkUpload, companyMaxMb, quotaCheck, sanitizeName } from "../files/files.routes.js";
+import { serializeFile } from "../files/files.service.js";
+
+const seg = (s: string) => s.replace(/[/\\]/g, "-").replace(/\s+/g, " ").trim().slice(0, 80) || "unknown";
+
+/**
+ * Direct document upload from chat: creates a system file whose storage key is
+ * chats/<chat>/<sender>/<uuid>/<filename> — the Google Drive provider mirrors
+ * this as Company Workspace/chats/<participants>/<sender>/ folders. Nothing is
+ * ever shared out of Drive itself; app permissions (membership + grants on send)
+ * remain the only gate.
+ */
+async function uploadChatDocument(req: Request, kind: "conversation" | "channel", id: string) {
+  const ctx = req.auth!;
+  if (!req.file) throw badRequest("No file uploaded (field name: file)");
+  let chatSegment = "";
+  let senderSeg = "unknown";
+  let senderDepartment: unknown = undefined;
+  if (kind === "conversation") {
+    await requireConversationMember(ctx, id);
+    const conv = await Conversation.findById(id).lean();
+    if (!conv) throw notFound("Conversation not found");
+    const members = await ConversationMember.find({ conversation: id }).select("user").lean();
+    const profiles = await EmployeeProfile.find({ user: { $in: members.map((m) => m.user) } }).select("user fullName department").lean();
+    const byId = new Map(profiles.map((p) => [String(p.user), p]));
+    const firsts = members.map((m) => seg(byId.get(String(m.user))?.fullName ?? "User").split(" ")[0]);
+    const dupFirst = new Set(firsts).size !== firsts.length;
+    const segOf = (uid: string) => {
+      const full = seg(byId.get(uid)?.fullName ?? "User");
+      return dupFirst ? full : full.split(" ")[0];
+    };
+    const names = members.map((m) => segOf(String(m.user))).sort((a, b) => a.localeCompare(b));
+    chatSegment = conv.type === "group" && conv.name ? seg(conv.name) : names.join("&");
+    senderSeg = segOf(ctx.id);
+    senderDepartment = byId.get(ctx.id)?.department;
+  } else {
+    const { channel } = await requireChannelAccess(ctx, id);
+    chatSegment = seg(channel.name);
+    const profile = await EmployeeProfile.findOne({ user: ctx.id }).select("fullName department").lean();
+    senderSeg = seg(profile?.fullName ?? "User").split(" ")[0];
+    senderDepartment = profile?.department;
+  }
+  checkUpload(req.file.originalname, req.file.size, await companyMaxMb());
+  await quotaCheck(req.file.size);
+  const name = sanitizeName(req.file.originalname);
+  const key = `chats/${chatSegment}/${senderSeg}/${randomUUID()}/${name}`;
+  let stored;
+  try { stored = await getStorage().put(key, req.file.buffer, req.file.mimetype); }
+  catch (e) { throw new ApiError(503, "STORAGE_UNAVAILABLE", `Storage provider unavailable: ${e instanceof Error ? e.message : "unknown"}`); }
+  const file = await FileRecord.create({
+    name, originalName: req.file.originalname, mimeType: req.file.mimetype || "application/octet-stream",
+    size: req.file.size, checksum: stored.checksum, storageProvider: getStorage().name, storageKey: stored.key,
+    uploadedBy: ctx.id, department: senderDepartment ?? undefined, visibility: "private", version: 1,
+  });
+  await FileVersion.create({ file: file._id, version: 1, storageProvider: getStorage().name, storageKey: stored.key, size: file.size, mimeType: file.mimeType, checksum: stored.checksum, uploadedBy: ctx.id, note: "Uploaded from chat" });
+  await auditFor(req, "file.uploaded", "File", file._id, { name, via: "chat", kind, id });
+  return file;
+}
 
 const rateMap = new Map<string, { count: number; resetAt: number }>();
 function rateCheck(userId: string) {
@@ -195,6 +257,11 @@ communicationRouter.post("/conversations/:id/read", asyncHandler(async (req, res
   await markConversationRead(req.auth!, id);
   ok(res, { read: true });
 }));
+communicationRouter.post("/conversations/:id/attachments/upload", requirePermission("files.upload", "messages.send"), chatUploadMiddleware.single("file"), asyncHandler(async (req, res) => {
+  const id = assertId(req.params.id, "conversation id");
+  const file = await uploadChatDocument(req, "conversation", id);
+  ok(res, { file: serializeFile(file.toObject()) }, 201);
+}));
 
 // ---------- Channels ----------
 communicationRouter.get("/channels", asyncHandler(async (req, res) => {
@@ -322,6 +389,11 @@ communicationRouter.post("/channels/:id/read", asyncHandler(async (req, res) => 
   const id = assertId(req.params.id, "channel id");
   await markChannelRead(req.auth!, id);
   ok(res, { read: true });
+}));
+communicationRouter.post("/channels/:id/attachments/upload", requirePermission("files.upload", "messages.send"), chatUploadMiddleware.single("file"), asyncHandler(async (req, res) => {
+  const id = assertId(req.params.id, "channel id");
+  const file = await uploadChatDocument(req, "channel", id);
+  ok(res, { file: serializeFile(file.toObject()) }, 201);
 }));
 
 // ---------- Message item actions ----------

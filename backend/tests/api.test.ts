@@ -168,6 +168,7 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
   let uploadUrl = "";
   let deletedPath = "";
   const patchBodies: string[] = [];
+  const searchUrls: string[] = [];
   (globalThis as any).fetch = async (url: string, init: any = {}) => {
     const u = String(url);
     if (u.includes("oauth2.googleapis.com/token")) {
@@ -179,6 +180,7 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
       return new Response(JSON.stringify({ id: "file123" }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (u.includes("/drive/v3/files") && u.includes("q=")) {
+      searchUrls.push(u);
       return new Response(JSON.stringify({ files: [{ id: "folder-1" }] }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (u.includes("/drive/v3/about")) {
@@ -222,6 +224,12 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
     assert.equal(usage.quotaBytes, 15000000000);
     assert.equal(usage.available, true);
     assert.equal((await drive.health()).ok, true);
+    // Chat keys mirror into nested Drive folders: chats/<chat>/<sender>/<uuid>/<name>
+    const chatPut = await drive.put("chats/Jay&Viru/Jay/11111111-2222-3333-4444-555555555555/note.txt", Buffer.from("hi"), "text/plain");
+    assert.equal(chatPut.key, "drive:file123");
+    assert.ok(searchUrls.some((s) => s.includes("Jay%26Viru")), `chat folder search expected, got ${JSON.stringify(searchUrls)}`);
+    assert.ok(searchUrls.some((s) => s.includes("'Jay'")), "sender folder search expected");
+    assert.ok(uploadBody.includes("note.txt"));
   } finally {
     globalThis.fetch = origFetch;
     Object.assign(env.googleDrive, saved);
@@ -407,6 +415,26 @@ test("critical scenarios (sequential)", async (t) => {
     const dl = await headAgent.get(`/api/files/${fid}/download`);
     assert.equal(dl.status, 200);
     assert.equal(dl.text, "chat-doc-content");
+    assert.equal((await salesAgent.get(`/api/files/${fid}/download`)).status, 403);
+  });
+
+  await t.test("chat direct upload: documents land in chats/<participants>/<sender>/ structure, non-member blocked", async () => {
+    const up = await engAgent.post(`/api/conversations/${S.dmId}/attachments/upload`).set(CSRF)
+      .attach("file", Buffer.from("direct-chat-doc"), "direct.txt");
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    const fid = up.body.data.file.id;
+    const rec = await FileRecord.findById(fid).lean();
+    // Participants are "Eng Employee" & "Eng Head" (duplicate first names -> full names), sender segment = eng's full name.
+    assert.ok(String(rec?.storageKey).startsWith("chats/Eng Employee&Eng Head/Eng Employee/"), `unexpected storageKey ${rec?.storageKey}`);
+    assert.equal(rec?.visibility, "private");
+    // Non-member cannot upload into this DM
+    const blocked = await salesAgent.post(`/api/conversations/${S.dmId}/attachments/upload`).set(CSRF)
+      .attach("file", Buffer.from("nope"), "nope.txt");
+    assert.equal(blocked.status, 403);
+    // Sending it in chat shares it with the participant (head can download, sales cannot)
+    const msg = await engAgent.post(`/api/conversations/${S.dmId}/messages`).set(CSRF).send({ body: "direct doc", attachmentIds: [fid] });
+    assert.equal(msg.status, 201);
+    assert.equal((await headAgent.get(`/api/files/${fid}/download`)).status, 200);
     assert.equal((await salesAgent.get(`/api/files/${fid}/download`)).status, 403);
   });
 

@@ -23,6 +23,7 @@ export class GoogleDriveStorageProvider implements StorageProvider {
   private accessToken = "";
   private tokenExpiry = 0;
   private folderIdCache: string | null = null;
+  private pathCache = new Map<string, string>();
 
   private assertConfigured() {
     const missing = [
@@ -85,8 +86,45 @@ export class GoogleDriveStorageProvider implements StorageProvider {
     return json.id;
   }
 
+  /** Find-or-create nested Drive folders under the app root (used for chats/<chat>/<sender>/… keys). */
+  private async ensurePathFolders(segments: string[]): Promise<string> {
+    let parent = await this.ensureFolder();
+    const pathSoFar: string[] = [];
+    for (const seg of segments) {
+      pathSoFar.push(seg);
+      const cacheKey = pathSoFar.join("/");
+      const cached = this.pathCache.get(cacheKey);
+      if (cached) { parent = cached; continue; }
+      const escaped = seg.replace(/'/g, "\\'");
+      const q = encodeURIComponent(`name = '${escaped}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false and '${parent}' in parents`);
+      const search = await this.api(`/files?q=${q}&fields=files(id)&supportsAllDrives=true&spaces=drive`);
+      if (search.ok) {
+        const json = (await search.json()) as { files?: { id: string }[] };
+        if (json.files?.[0]?.id) { this.pathCache.set(cacheKey, json.files[0].id); parent = json.files[0].id; continue; }
+      }
+      const create = await this.api("/files?fields=id", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: seg, mimeType: "application/vnd.google-apps.folder", parents: [parent] }),
+      });
+      if (!create.ok) throw new Error(`Google Drive folder create failed (${create.status}): ${(await create.text()).slice(0, 200)}`);
+      const json = (await create.json()) as { id: string };
+      this.pathCache.set(cacheKey, json.id);
+      parent = json.id;
+    }
+    return parent;
+  }
+
   async put(key: string, data: Buffer, mimeType: string): Promise<StoredObject> {
-    const folderId = await this.ensureFolder();
+    // Chat uploads use hierarchical keys chats/<chat>/<sender>/<uuid>/<filename>:
+    // mirror that structure as real Drive folders (skipping the uuid segment).
+    // All other keys keep the flat app-folder layout.
+    const segments = key.split("/").filter(Boolean);
+    const isChatKey = segments[0] === "chats";
+    const folderSegs = isChatKey
+      ? segments.slice(1, -1).filter((s) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s))
+      : [];
+    const folderId = folderSegs.length ? await this.ensurePathFolders(folderSegs) : await this.ensureFolder();
     const name = key.split("/").pop()?.replace(/[/\\"]/g, "_") || "file";
     const boundary = `cw_${randomBytes(16).toString("hex")}`;
     const metadata = JSON.stringify({ name, parents: [folderId] });

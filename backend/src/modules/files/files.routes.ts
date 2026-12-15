@@ -27,18 +27,18 @@ export const upload = multer({
   limits: { fileSize: Math.max(env.maxFileMb, 100) * 1024 * 1024 }, // hard cap; per-company limit enforced in handler
 });
 
-function sanitizeName(name: string) {
+export function sanitizeName(name: string) {
   return name.replace(/[/\\]/g, "_").replace(/\0/g, "").trim().slice(0, 255) || "unnamed";
 }
-function checkUpload(name: string, size: number, maxMb: number) {
+export function checkUpload(name: string, size: number, maxMb: number) {
   if (size > maxMb * 1024 * 1024) throw new ApiError(413, "FILE_TOO_LARGE", `File exceeds ${maxMb} MB limit`);
   if (blockedExtension(name) && process.env.ALLOW_EXECUTABLE_UPLOADS !== "true") throw badRequest("Executable file types are not allowed");
 }
-async function companyMaxMb() {
+export async function companyMaxMb() {
   const s = await CompanySettings.findOne({ key: "company" }).lean();
   return s?.uploadMaxMb || env.maxFileMb;
 }
-async function quotaCheck(incoming: number) {
+export async function quotaCheck(incoming: number) {
   const s = await CompanySettings.findOne({ key: "company" }).lean();
   const quota = s?.storageQuotaBytes || 0;
   if (!quota) return;
@@ -319,11 +319,11 @@ filesRouter.post("/upload", requirePermission("files.upload"), upload.single("fi
   }
   const file = await FileRecord.create({
     name, originalName: req.file.originalname, mimeType: req.file.mimetype || "application/octet-stream",
-    size: req.file.size, checksum: stored.checksum, storageProvider: getStorage().name, storageKey: key,
+    size: req.file.size, checksum: stored.checksum, storageProvider: getStorage().name, storageKey: stored.key,
     folder: folder?._id ?? undefined, uploadedBy: req.auth!.id,
     department: departmentId ?? undefined, project: projectId ?? undefined, visibility, version: 1,
   });
-  await FileVersion.create({ file: file._id, version: 1, storageProvider: getStorage().name, storageKey: key, size: file.size, mimeType: file.mimeType, checksum: stored.checksum, uploadedBy: req.auth!.id });
+  await FileVersion.create({ file: file._id, version: 1, storageProvider: getStorage().name, storageKey: stored.key, size: file.size, mimeType: file.mimeType, checksum: stored.checksum, uploadedBy: req.auth!.id });
   await auditFor(req, "file.uploaded", "File", file._id, { name, size: file.size, visibility });
   const populated = await populateFile(file.toObject());
   ok(res, { file: serializeFile(populated) }, 201);
@@ -392,8 +392,8 @@ filesRouter.post("/:id/versions", requirePermission("files.upload"), upload.sing
   try { stored = await getStorage().put(key, req.file.buffer, req.file.mimetype || file.mimeType); }
   catch (e) { throw new ApiError(503, "STORAGE_UNAVAILABLE", `Storage provider unavailable: ${e instanceof Error ? e.message : "unknown"}`); }
   const version = file.version + 1;
-  await FileVersion.create({ file: file._id, version, storageProvider: getStorage().name, storageKey: key, size: req.file.size, mimeType: req.file.mimetype || file.mimeType, checksum: stored.checksum, uploadedBy: req.auth!.id, note: String(req.body.note ?? "") });
-  await FileRecord.updateOne({ _id: id }, { version, storageKey: key, size: req.file.size, checksum: stored.checksum, mimeType: req.file.mimetype || file.mimeType, name, updatedAt: new Date() });
+  await FileVersion.create({ file: file._id, version, storageProvider: getStorage().name, storageKey: stored.key, size: req.file.size, mimeType: req.file.mimetype || file.mimeType, checksum: stored.checksum, uploadedBy: req.auth!.id, note: String(req.body.note ?? "") });
+  await FileRecord.updateOne({ _id: id }, { version, storageKey: stored.key, size: req.file.size, checksum: stored.checksum, mimeType: req.file.mimetype || file.mimeType, name, updatedAt: new Date() });
   await auditFor(req, "file.version_uploaded", "File", id, { version });
   ok(res, { file: serializeFile(await populateFile(await FileRecord.findById(id).lean())), version }, 201);
 }));
@@ -410,10 +410,10 @@ filesRouter.post("/:id/versions/:version/restore", asyncHandler(async (req, res)
   let buf: Buffer;
   try { buf = await getStorage().get(target.storageKey); } catch { throw new ApiError(503, "STORAGE_UNAVAILABLE", "Storage provider unavailable"); }
   const key = `files/${randomUUID()}/${sanitizeName(file.name)}`;
-  await getStorage().put(key, buf, target.mimeType);
+  const restored = await getStorage().put(key, buf, target.mimeType);
   const newVersion = file.version + 1;
-  await FileVersion.create({ file: file._id, version: newVersion, storageProvider: getStorage().name, storageKey: key, size: target.size, mimeType: target.mimeType, checksum: target.checksum, uploadedBy: req.auth!.id, note: `Restored from v${versionNum}` });
-  await FileRecord.updateOne({ _id: id }, { version: newVersion, storageKey: key, size: target.size, checksum: target.checksum, updatedAt: new Date() });
+  await FileVersion.create({ file: file._id, version: newVersion, storageProvider: getStorage().name, storageKey: restored.key, size: target.size, mimeType: target.mimeType, checksum: target.checksum, uploadedBy: req.auth!.id, note: `Restored from v${versionNum}` });
+  await FileRecord.updateOne({ _id: id }, { version: newVersion, storageKey: restored.key, size: target.size, checksum: target.checksum, updatedAt: new Date() });
   await auditFor(req, "file.version_restored", "File", id, { fromVersion: versionNum, newVersion });
   ok(res, { version: newVersion });
 }));
@@ -446,13 +446,13 @@ filesRouter.post("/:id/copy", requirePermission("files.view"), asyncHandler(asyn
   let buf: Buffer;
   try { buf = await getStorage().get(file.storageKey); } catch { throw new ApiError(503, "STORAGE_UNAVAILABLE", "Storage provider unavailable"); }
   const key = `files/${randomUUID()}/${sanitizeName(file.name)}`;
-  await getStorage().put(key, buf, file.mimeType);
+  const copied = await getStorage().put(key, buf, file.mimeType);
   const copy = await FileRecord.create({
     name: file.name, originalName: file.originalName, mimeType: file.mimeType, size: file.size, checksum: file.checksum,
-    storageProvider: getStorage().name, storageKey: key, folder: folder?._id ?? file.folder, uploadedBy: req.auth!.id,
+    storageProvider: getStorage().name, storageKey: copied.key, folder: folder?._id ?? file.folder, uploadedBy: req.auth!.id,
     department: file.department, project: file.project, visibility: file.visibility, version: 1,
   });
-  await FileVersion.create({ file: copy._id, version: 1, storageProvider: getStorage().name, storageKey: key, size: file.size, mimeType: file.mimeType, checksum: file.checksum, uploadedBy: req.auth!.id, note: `Copied from ${String(file._id)}` });
+  await FileVersion.create({ file: copy._id, version: 1, storageProvider: getStorage().name, storageKey: copied.key, size: file.size, mimeType: file.mimeType, checksum: file.checksum, uploadedBy: req.auth!.id, note: `Copied from ${String(file._id)}` });
   await auditFor(req, "file.copied", "File", copy._id, { source: id });
   ok(res, { file: serializeFile(await populateFile(copy.toObject())) }, 201);
 }));

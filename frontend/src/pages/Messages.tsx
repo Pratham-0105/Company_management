@@ -532,7 +532,9 @@ function ChatWindow({ selection, conversation, channel, onBack }: {
         <p className="mt-1.5 hidden text-[11px] text-ink-400 sm:block">Enter to send · Shift+Enter for a new line · Messages are stored securely on company servers.</p>
       </div>
 
-      <FileAttachPicker open={attachOpen} selected={attachments} onToggle={(fid) => setAttachments((prev) => prev.includes(fid) ? prev.filter((x) => x !== fid) : [...prev, fid])} onClose={() => setAttachOpen(false)} />
+      <FileAttachPicker open={attachOpen} selected={attachments} onToggle={(fid) => setAttachments((prev) => prev.includes(fid) ? prev.filter((x) => x !== fid) : [...prev, fid])} onClose={() => setAttachOpen(false)}
+        conversationId={selection.kind === "conversation" ? selection.id : undefined}
+        channelId={selection.kind === "channel" ? selection.id : undefined} />
       {showSettings && selection.kind === "conversation" && conversation && (
         <GroupSettingsModal conversation={conversation} onClose={() => setShowSettings(false)} navigate={navigate} />
       )}

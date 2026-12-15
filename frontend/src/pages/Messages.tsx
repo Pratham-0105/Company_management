@@ -396,6 +396,8 @@ function ChatWindow({ selection, conversation, channel, onBack }: {
   const isChannelModerator = selection.kind === "channel" && channel && (channel.myRole === "moderator" || channel.createdBy === user?.id || hasPermission("channels.manage"));
   const isGroupAdmin = selection.kind === "conversation" && conversation && conversation.type === "group" && (conversation.admins.includes(user?.id ?? "") || conversation.createdBy === user?.id);
   const canModerate = !!isChannelModerator || hasPermission("messages.moderate");
+  // Identity (avatar + name) is shown per-message only where multiple people post: groups & channels. DMs stay clean bubbles.
+  const showIdentity = selection.kind === "channel" || (selection.kind === "conversation" && conversation?.type === "group");
   const otherTyping = typingUsers.filter((u) => u !== user?.id);
   const otherOnline = selection.kind === "conversation" && conversation?.type === "dm" && conversation.otherUser ? onlineIds.has(conversation.otherUser.id) : false;
 
@@ -474,7 +476,7 @@ function ChatWindow({ selection, conversation, channel, onBack }: {
                 const prev = messages[i - 1];
                 const grouped = prev && prev.sender?.id === m.sender?.id && new Date(m.createdAt).getTime() - new Date(prev.createdAt).getTime() < 5 * 60_000 && !m.deleted;
                 return (
-                  <MessageRow key={m.id} message={m} grouped={!!grouped} replyPreview={m.replyTo ? messages.find((x) => x.id === m.replyTo) : undefined}
+                  <MessageRow key={m.id} message={m} grouped={!!grouped} showIdentity={showIdentity} replyPreview={m.replyTo ? messages.find((x) => x.id === m.replyTo) : undefined}
                     canModerate={canModerate} confirm={confirm}
                     onReply={() => setReplyTo(m)}
                     onReact={(emoji) => actMut.mutate(() => api.post(`/api/messages/${m.id}/reactions`, { emoji }))}
@@ -549,9 +551,10 @@ function AttachmentChip({ fileId, onRemove }: { fileId: string; onRemove?: () =>
   );
 }
 
-function MessageRow({ message: m, grouped, replyPreview, canModerate, onReply, onReact, onPin, onDelete, onEdit, confirm }: {
+function MessageRow({ message: m, grouped, showIdentity, replyPreview, canModerate, onReply, onReact, onPin, onDelete, onEdit, confirm }: {
   message: MessageItem;
   grouped: boolean;
+  showIdentity: boolean;
   replyPreview?: MessageItem;
   canModerate: boolean;
   onReply: () => void; onReact: (e: string) => void; onPin: () => void; onDelete: () => void; onEdit: (t: string) => Promise<void>;
@@ -607,24 +610,24 @@ function MessageRow({ message: m, grouped, replyPreview, canModerate, onReply, o
   return (
     <div className={cn("group relative rounded-lg px-2 py-1 hover:bg-ink-50", grouped ? "mt-0" : "mt-3")}>
       {replyPreview && (own ? (
-        <div className="mb-1 ml-auto mr-11 max-w-[78%] border-r-2 border-brand-300 pr-2 text-right text-xs text-ink-400 sm:max-w-[65%]">
+        <div className={cn("mb-1 ml-auto max-w-[78%] border-r-2 border-brand-300 pr-2 text-right text-xs text-ink-400 sm:max-w-[65%]", showIdentity ? "mr-11" : "mr-2")}>
           <span className="font-medium">{replyPreview.sender?.fullName}:</span> {(replyPreview.body || "(attachment)").slice(0, 90)}
         </div>
       ) : (
-        <div className="mb-1 ml-11 border-l-2 border-ink-200 pl-2 text-xs text-ink-400">
+        <div className={cn("mb-1 border-l-2 border-ink-200 pl-2 text-xs text-ink-400", showIdentity ? "ml-11" : "ml-2")}>
           <span className="font-medium">{replyPreview.sender?.fullName}:</span> {(replyPreview.body || "(attachment)").slice(0, 90)}
         </div>
       ))}
       {own ? (
         <div className="flex flex-row-reverse gap-2.5">
-          {!grouped ? (
+          {showIdentity && (!grouped ? (
             <Avatar name={m.sender?.fullName ?? "?"} avatarUrl={m.sender?.avatarUrl} size="sm" className="mt-0.5" />
           ) : (
             <span className="flex w-8 shrink-0 pl-1 pt-1 text-[10px] text-transparent group-hover:text-ink-400">{fmtTime(m.createdAt)}</span>
-          )}
+          ))}
           <div className="min-w-0 max-w-[78%] sm:max-w-[65%]">
             <div className="rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-white shadow-sm">
-              {!grouped && (
+              {showIdentity && !grouped && (
                 <p className="mb-0.5 text-right text-[11px] text-white/70">
                   {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
                   {m.pinned && <Pin className="ml-1.5 inline h-3 w-3 text-amber-300" />}
@@ -634,9 +637,29 @@ function MessageRow({ message: m, grouped, replyPreview, canModerate, onReply, o
                 <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-white">{m.body}</p>
               )}
               {attachmentsRow}
+              {!showIdentity && (
+                <p className="mt-1 text-right text-[10px] text-white/60">
+                  {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
+                  {m.pinned && <Pin className="ml-1 inline h-3 w-3 text-amber-300" />}
+                </p>
+              )}
             </div>
             {reactionsRow}
           </div>
+        </div>
+      ) : !showIdentity ? (
+        <div className="min-w-0 max-w-[78%] sm:max-w-[65%]">
+          <div className="rounded-2xl rounded-bl-md bg-ink-100 px-3.5 py-2">
+            {editing !== null ? editForm : (
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-800">{m.body}</p>
+            )}
+            {attachmentsRow}
+            <p className="mt-1 text-[10px] text-ink-400">
+              {fmtTime(m.createdAt)}{m.editedAt ? " · edited" : ""}
+              {m.pinned && <Pin className="ml-1 inline h-3 w-3 text-amber-600" />}
+            </p>
+          </div>
+          {reactionsRow}
         </div>
       ) : (
       <div className="flex gap-2.5">

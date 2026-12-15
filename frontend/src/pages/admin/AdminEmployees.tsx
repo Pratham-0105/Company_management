@@ -208,7 +208,7 @@ function EmployeeFormModal({ mode, employee, onClose, onDone, onInviteLink }: {
     const m = employee?.profile?.manager;
     return m && typeof m === "object" ? ((m as any).id ?? "") : "";
   });
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<z.infer<typeof employeeSchema>>({
+  const { register, handleSubmit, setValue, getValues, formState: { errors, isSubmitting } } = useForm<z.infer<typeof employeeSchema>>({
     resolver: zodResolver(employeeSchema),
     defaultValues: employee ? {
       fullName: employee.fullName, email: employee.email, roleId: employee.role?.id ?? "",
@@ -219,8 +219,20 @@ function EmployeeFormModal({ mode, employee, onClose, onDone, onInviteLink }: {
       skills: (employee.profile?.skills ?? []).join(", "),
     } : { roleId: "" },
   });
+  // Pre-select the standard Employee role for new hires once roles load, so the
+  // dropdown's visible selection and the form value can never disagree.
+  useEffect(() => {
+    if (mode === "create" && roles.data && !getValues("roleId")) {
+      const emp = roles.data.find((r) => r.code === "employee");
+      if (emp) setValue("roleId", emp.id, { shouldValidate: false });
+    }
+  }, [mode, roles.data, getValues, setValue]);
 
   const onSubmit = async (vals: z.infer<typeof employeeSchema>) => {
+    if (mode === "create" && me && vals.email.trim().toLowerCase() === me.email.toLowerCase()) {
+      toast("That email already belongs to your admin account. Enter the new employee's own email address.", "error");
+      return;
+    }
     const designationRef = designations.data?.find((d) => d.name.toLowerCase() === (vals.designation ?? "").trim().toLowerCase())?.id;
     const base = {
       fullName: vals.fullName, email: vals.email, roleId: vals.roleId,
@@ -295,7 +307,7 @@ function EmployeeFormModal({ mode, employee, onClose, onDone, onInviteLink }: {
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Role (permissions)" error={errors.roleId?.message} hint="Designation is separate from role. You cannot assign a role >= your own privilege.">
-              <select className="input" {...register("roleId")} defaultValue={employee?.role?.id ?? ""}>
+              <select className="input" {...register("roleId")}>
                 <option value="">Select role…</option>
                 {(roles.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.name} — {r.code} (privilege {r.privilegeLevel})</option>)}
               </select>

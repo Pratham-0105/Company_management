@@ -25,7 +25,7 @@ git push -u origin main
 
 ## Step 1 — MongoDB Atlas (free M0)
 
-1. Create an account at <https://cloud.mongodb.com> → **Create a free cluster** (M0, provider/region closest to you — pick for example AWS `us-east-1`; Render's default region in `render.yaml` is Oregon, close enough).
+1. Create an account at <https://cloud.mongodb.com> → **Create a free cluster** — tier **M0 (Free, 512 MB, shared)**; provider AWS, region **Mumbai (ap-south-1)** or **Singapore (ap-southeast-1)** (Render is deployed in `singapore` per `render.yaml`, so keep Atlas in one of those two for low latency). ⚠️ The "Deploy your cluster" template screen only shows paid tiers (M30/M10/Flex) — don't create one of those; use **Go to Advanced Configuration** and select the **M0 Free** cluster tier there (or Project Overview → Create → M0). Only one free cluster per project.
 2. **Database Access:** create a database user (username + strong password) with *Read and write to any database*.
 3. **Network Access:** allow `0.0.0.0/0` (Render's free-tier egress IPs are dynamic — this is standard for PaaS→Atlas).
 4. **Connect → Drivers:** copy the `mongodb+srv://…` string. Replace `<password>` with your DB user's password and set the database name to `company-workspace`, e.g.

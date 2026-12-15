@@ -12,6 +12,7 @@ export interface CurrentUser {
     joiningDate: string | null; skills: string[]; bio: string; timezone: string;
   } | null;
   notificationPrefs: Record<string, boolean>;
+  emailVerifiedAt?: string | null;
   createdAt?: string; lastLoginAt?: string | null;
 }
 export interface EmployeeItem extends CurrentUser { directoryOnly?: boolean }

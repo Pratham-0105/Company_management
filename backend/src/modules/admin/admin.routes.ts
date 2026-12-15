@@ -12,6 +12,7 @@ import { Department } from "../../models/Organization.js";
 import { Project, Task } from "../../models/Work.js";
 import { FileRecord } from "../../models/Storage.js";
 import { getStorage } from "../../services/storage/index.js";
+import { isMailConfigured, verifySmtp } from "../../lib/mail.js";
 
 export const adminRouter = Router();
 adminRouter.use(authenticate);
@@ -123,10 +124,8 @@ adminRouter.post("/integrations/:provider/test", requirePermission("settings.man
     return ok(res, { provider: s.name, healthy: true, usage: await s.usage() });
   }
   if (provider === "smtp") {
-    if (!env.smtp.host) throw badRequest("SMTP is not configured");
-    const nodemailer = (await import("nodemailer")).default;
-    const t = nodemailer.createTransport({ host: env.smtp.host, port: env.smtp.port, secure: env.smtp.port === 465, auth: env.smtp.user ? { user: env.smtp.user, pass: env.smtp.pass } : undefined });
-    await t.verify();
+    if (!isMailConfigured()) throw badRequest("SMTP is not configured (set SMTP_HOST/PORT/USER/PASS/FROM)");
+    await verifySmtp();
     return ok(res, { provider: "smtp", healthy: true });
   }
   if (provider === "google_oauth") {

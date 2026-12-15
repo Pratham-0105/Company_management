@@ -53,6 +53,7 @@ export async function serializeUser(userId: string) {
       timezone: profile.timezone ?? "Asia/Kolkata",
     } : null,
     notificationPrefs: user.notificationPrefs ?? {},
+    emailVerifiedAt: (user as any).emailVerifiedAt ?? null,
     lastLoginAt: user.lastLoginAt ?? null,
     createdAt: user.createdAt,
   };

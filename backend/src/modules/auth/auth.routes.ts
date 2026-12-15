@@ -6,7 +6,8 @@ import { hashPassword, randomToken, sha256, signAccessToken, signRefreshToken, v
 import { loadAuthContext, serializeUser } from "../../lib/context.js";
 import { ApiError, asyncHandler, badRequest, forbidden, notFound, ok, unauthorized } from "../../lib/errors.js";
 import { audit } from "../../lib/audit.js";
-import { EmployeeProfile, Invitation, PasswordResetToken, Session, User } from "../../models/User.js";
+import { EmailVerificationToken, EmployeeProfile, Invitation, PasswordResetToken, Session, User } from "../../models/User.js";
+import { sendEmailVerification, sendPasswordResetEmail, sendWelcomeEmail } from "../../lib/mail.js";
 import { Role } from "../../models/Role.js";
 import { authenticate } from "../../middleware/auth.js";
 
@@ -35,18 +36,10 @@ async function newSession(req: any, res: Response, user: any, roleCode: string) 
   return { access, sessionId: String(session._id) };
 }
 
+/** Thin wrapper kept for internal callers; real sending lives in lib/mail.ts (Nodemailer/SMTP). */
 export async function sendResetEmail(email: string, token: string, name: string) {
-  // Email is optional infrastructure: without SMTP config we only log (dev) and the caller never leaks existence.
-  if (env.smtp.host) {
-    try {
-      const nodemailer = (await import("nodemailer")).default;
-      const t = nodemailer.createTransport({ host: env.smtp.host, port: env.smtp.port, secure: env.smtp.port === 465, auth: env.smtp.user ? { user: env.smtp.user, pass: env.smtp.pass } : undefined });
-      await t.sendMail({ from: env.smtp.from, to: email, subject: "Reset your Company Workspace password", text: `Hello ${name},\n\nReset your password (valid 1 hour): ${env.frontendUrl}/reset-password?token=${token}\n\nIf you did not request this, ignore this email.` });
-      return true;
-    } catch (e) { console.error("[mail] reset failed", e); return false; }
-  }
-  if (!env.isProd) console.log(`[dev] password reset for ${email}: ${env.frontendUrl}/reset-password?token=${token}`);
-  return false;
+  const r = await sendPasswordResetEmail({ email, token, name });
+  return r.sent;
 }
 
 const loginLimiter = rateLimit({
@@ -65,7 +58,7 @@ authRouter.post("/login", loginLimiter, asyncHandler(async (req, res) => {
   if (!user?.passwordHash) return fail();
   if (!(await verifyPassword(password, user.passwordHash))) return fail();
   if (["suspended", "deactivated", "archived"].includes(user.status)) throw forbidden("Account is not active. Contact an administrator.");
-  if (user.status === "invited") throw forbidden("Please accept your invitation or reset your password first.");
+  if (user.status === "invited") throw forbidden("Please confirm your email (check your inbox for the verification link) or accept your invitation first.");
   const role = await Role.findById(user.role).lean();
   if (!role) return fail();
   const { access } = await newSession(req, res, user, role.code);
@@ -87,10 +80,10 @@ authRouter.post("/google", loginLimiter, asyncHandler(async (req, res) => {
   if (!user) throw forbidden("No company account for this email. Ask an administrator to invite you.");
   if (["suspended", "deactivated", "archived"].includes(user.status)) throw forbidden("Account is not active");
   if (user.status === "invited") {
-    await User.updateOne({ _id: user._id }, { status: "active", googleId: info.sub });
+    await User.updateOne({ _id: user._id }, { status: "active", googleId: info.sub, emailVerifiedAt: new Date() });
     user = await User.findById(user._id).lean();
-  } else if (!user.googleId) {
-    await User.updateOne({ _id: user._id }, { googleId: info.sub });
+  } else if (!user.googleId || !user.emailVerifiedAt) {
+    await User.updateOne({ _id: user._id }, { googleId: user.googleId ?? info.sub, emailVerifiedAt: user.emailVerifiedAt ?? new Date() });
   }
   const role = await Role.findById(user!.role).lean();
   if (!role) throw unauthorized("Invalid account");
@@ -162,14 +155,14 @@ authRouter.post("/accept-invite", asyncHandler(async (req, res) => {
   let user = await User.findOne({ email: invite.email }).lean();
   if (!user) {
     if (!invite.role) throw badRequest("Invitation has no role assigned");
-    user = await User.create({ email: invite.email, passwordHash: await hashPassword(password), status: "active", role: invite.role });
+    user = await User.create({ email: invite.email, passwordHash: await hashPassword(password), status: "active", role: invite.role, emailVerifiedAt: new Date() });
     await EmployeeProfile.create({
       user: user._id, fullName: fullName ?? invite.fullName ?? invite.email.split("@")[0],
       department: invite.department ?? undefined, designation: invite.designation ?? "", manager: invite.manager ?? undefined,
       employeeCode: `EMP-${Date.now().toString(36).toUpperCase().slice(-6)}`, joiningDate: new Date(),
     });
   } else {
-    await User.updateOne({ _id: user._id }, { passwordHash: await hashPassword(password), status: "active" });
+    await User.updateOne({ _id: user._id }, { passwordHash: await hashPassword(password), status: "active", emailVerifiedAt: new Date() });
     const prof = await EmployeeProfile.findOne({ user: user._id });
     if (!prof) await EmployeeProfile.create({ user: user._id, fullName: fullName ?? invite.fullName ?? invite.email.split("@")[0], department: invite.department ?? undefined, designation: invite.designation ?? "", manager: invite.manager ?? undefined, employeeCode: `EMP-${Date.now().toString(36).toUpperCase().slice(-6)}` });
     else if (fullName && !prof.fullName) prof.set({ fullName });
@@ -177,9 +170,39 @@ authRouter.post("/accept-invite", asyncHandler(async (req, res) => {
   }
   await Invitation.updateOne({ _id: invite._id }, { status: "accepted", acceptedAt: new Date() });
   await audit(req, String(user._id), invite.email, "auth.invite_accepted", "User", user._id, {});
+  // Owning the invite link (delivered to the invited email) proves the address — welcome them.
+  await sendWelcomeEmail({ email: user.email, name: fullName ?? invite.fullName ?? user.email.split("@")[0] });
   const role = await Role.findById(user.role).lean();
   const { access } = await newSession(req, res, user, role?.code ?? "employee");
   ok(res, { user: await serializeUser(String(user._id)), accessToken: access });
+}));
+
+authRouter.post("/verify-email", asyncHandler(async (req, res) => {
+  const { token } = z.object({ token: z.string().min(10) }).parse(req.body);
+  const rec = await EmailVerificationToken.findOne({ tokenHash: sha256(token), usedAt: null }).lean();
+  if (!rec || rec.expiresAt < new Date()) throw badRequest("Verification link is invalid or expired. Request a new one from the login page.");
+  const user = await User.findById(rec.user).lean();
+  if (!user) throw badRequest("Verification link is invalid or expired.");
+  await EmailVerificationToken.updateOne({ _id: rec._id }, { usedAt: new Date() });
+  await User.updateOne({ _id: user._id }, { status: "active", emailVerifiedAt: new Date() });
+  await audit(req, String(user._id), user.email, "auth.email_verified", "User", user._id, {});
+  const profile = await EmployeeProfile.findOne({ user: user._id }).select("fullName").lean();
+  await sendWelcomeEmail({ email: user.email, name: profile?.fullName ?? user.email.split("@")[0] });
+  ok(res, { verified: true, email: user.email });
+}));
+
+authRouter.post("/resend-verification", loginLimiter, asyncHandler(async (req, res) => {
+  const { email } = emailSchema.parse(req.body ?? {});
+  const user = await User.findOne({ email: email.toLowerCase() }).lean();
+  let devToken: string | null = null;
+  if (user && user.status === "invited" && !user.emailVerifiedAt) {
+    const token = randomToken();
+    await EmailVerificationToken.create({ user: user._id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 24 * 3600_000) });
+    const profile = await EmployeeProfile.findOne({ user: user._id }).select("fullName").lean();
+    await sendEmailVerification({ email: user.email, name: profile?.fullName ?? user.email.split("@")[0], token });
+    if (!env.isProd) devToken = token;
+  }
+  ok(res, { message: "If an account is awaiting email confirmation, a new verification link has been sent.", ...(devToken ? { devVerificationToken: devToken } : {}) });
 }));
 
 authRouter.get("/me", authenticate, asyncHandler(async (req, res) => {

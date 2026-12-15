@@ -56,7 +56,7 @@ export async function ensureBootstrap(opts: { adminEmail: string; adminPassword:
   let admin = await User.findOne({ email: adminEmail }).lean();
   let created = false;
   if (!admin) {
-    admin = await User.create({ email: adminEmail, passwordHash: await hashPassword(opts.adminPassword), status: "active", role: superRoleId });
+    admin = await User.create({ email: adminEmail, passwordHash: await hashPassword(opts.adminPassword), status: "active", role: superRoleId, emailVerifiedAt: new Date() });
     await EmployeeProfile.create({ user: admin._id, fullName: adminName, employeeCode: "EMP-ADMIN01", department: deptByCode.get("engineering"), designation: "Administrator", joiningDate: new Date() });
     created = true;
   } else {

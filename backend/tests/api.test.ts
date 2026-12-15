@@ -326,6 +326,8 @@ test("critical scenarios (sequential)", async (t) => {
       email: "invited@test.local", fullName: "Invited Person", roleId: S.roles.employee, departmentId: S.engDept,
     });
     assert.equal(inv.status, 201, JSON.stringify(inv.body));
+    // No SMTP_* in the test env: email is a safe no-op, admin gets the link instead.
+    assert.equal(inv.body.data.emailed, false);
     const token = inv.body.data.inviteToken;
     const pub = request.agent(app);
     const accept = await pub.post("/api/auth/accept-invite").set(CSRF).send({ token, password: "InvitedPass123!", fullName: "Invited Person" });
@@ -352,6 +354,14 @@ test("critical scenarios (sequential)", async (t) => {
     });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const tempId = created.body.data.user.id;
+    // Password-created accounts must confirm email before first login.
+    assert.equal(created.body.data.user.status, "invited");
+    const tempLoginEarly = await request(app).post("/api/auth/login").set(CSRF).send({ email: "temp@test.local", password: PW });
+    assert.equal(tempLoginEarly.status, 403);
+    const verifyToken = new URL(created.body.data.verificationUrl).searchParams.get("token");
+    assert.ok(verifyToken);
+    const verified = await request(app).post("/api/auth/verify-email").set(CSRF).send({ token: verifyToken });
+    assert.equal(verified.status, 200);
     const tempAgent = (await login("temp@test.local")).agent;
     const up = await tempAgent.post("/api/files/upload").set(CSRF).attach("file", Buffer.from("temp-company-file"), "temp-file.txt").field("visibility", "company");
     assert.equal(up.status, 201);
@@ -390,10 +400,37 @@ test("critical scenarios (sequential)", async (t) => {
       email: "viewer@test.local", password: PW, fullName: "Viewer", roleId: role.body.data.role.id,
     });
     assert.equal(created.status, 201);
+    const vToken = new URL(created.body.data.verificationUrl).searchParams.get("token");
+    assert.equal((await request(app).post("/api/auth/verify-email").set(CSRF).send({ token: vToken })).status, 200);
     const viewer = (await login("viewer@test.local")).agent;
     assert.equal((await viewer.post("/api/tasks").set(CSRF).send({ title: "should fail" })).status, 403);
     assert.equal((await viewer.post("/api/projects").set(CSRF).send({ name: "should fail" })).status, 403);
     assert.equal((await viewer.get("/api/tasks?scope=my")).status, 200);
+  });
+
+  await t.test("email confirmation flow: create-with-password stays invited until verified (single-use), resend is generic", async () => {
+    const created = await superAgent.post("/api/employees").set(CSRF).send({
+      email: "mailtest@test.local", password: PW, fullName: "Mail Test", roleId: S.roles.employee,
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    assert.equal(created.body.data.user.status, "invited");
+    assert.equal(created.body.data.emailed, false); // no SMTP in test env
+    const token = new URL(created.body.data.verificationUrl).searchParams.get("token");
+    assert.ok(token);
+    // Cannot sign in before confirming
+    const early = await request(app).post("/api/auth/login").set(CSRF).send({ email: "mailtest@test.local", password: PW });
+    assert.equal(early.status, 403);
+    // Wrong token rejected
+    assert.equal((await request(app).post("/api/auth/verify-email").set(CSRF).send({ token: "invalid-token-value-1234" })).status, 400);
+    // Resend endpoint responds generically (no enumeration)
+    const resend = await request(app).post("/api/auth/resend-verification").set(CSRF).send({ email: "mailtest@test.local" });
+    assert.equal(resend.status, 200);
+    // Correct token activates + is single-use
+    assert.equal((await request(app).post("/api/auth/verify-email").set(CSRF).send({ token })).status, 200);
+    assert.equal((await request(app).post("/api/auth/verify-email").set(CSRF).send({ token })).status, 400);
+    const login = await request(app).post("/api/auth/login").set(CSRF).send({ email: "mailtest@test.local", password: PW });
+    assert.equal(login.status, 200);
+    assert.ok(login.body.data.user.emailVerifiedAt);
   });
 
   await t.test("dashboard + reports endpoints respond for admin; employee reports scoped", async () => {

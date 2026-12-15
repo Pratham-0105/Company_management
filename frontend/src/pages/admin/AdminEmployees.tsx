@@ -203,7 +203,7 @@ function EmployeeFormModal({ mode, employee, onClose, onDone, onInviteLink }: {
   const teams = useTeams();
   const designations = useDesignations();
   const [inviteMode, setInviteMode] = useState(true);
-  const [inviteResult, setInviteResult] = useState<string | null>(null);
+  const [result, setResult] = useState<{ url: string; emailed: boolean; kind: "invite" | "verify" } | null>(null);
   const [managerId, setManagerId] = useState<string>(() => {
     const m = employee?.profile?.manager;
     return m && typeof m === "object" ? ((m as any).id ?? "") : "";
@@ -238,32 +238,43 @@ function EmployeeFormModal({ mode, employee, onClose, onDone, onInviteLink }: {
         return;
       }
       if (inviteMode) {
-        const d = await api.post<{ inviteToken: string; acceptUrl: string }>("/api/employees/invitations", base);
-        setInviteResult(d.acceptUrl);
-        toast("Invitation created. Share the secure link with the employee.");
+        const d = await api.post<{ inviteToken: string; acceptUrl: string; emailed?: boolean }>("/api/employees/invitations", base);
+        setResult({ url: d.acceptUrl, emailed: !!d.emailed, kind: "invite" });
         return;
       }
       if (!vals.password || vals.password.length < 8) {
         toast("A temporary password of at least 8 characters is required, or use Invite mode.", "error");
         return;
       }
-      await api.post("/api/employees", { ...base, password: vals.password });
-      toast("Employee created and active.");
+      const d = await api.post<{ verificationUrl: string | null; emailed?: boolean }>("/api/employees", { ...base, password: vals.password });
+      if (d.verificationUrl) {
+        setResult({ url: d.verificationUrl, emailed: !!d.emailed, kind: "verify" });
+        return;
+      }
+      toast("Employee created.");
       onDone();
     } catch (e) { toast(errMessage(e), "error"); }
   };
 
   return (
     <Modal open onClose={onClose} title={mode === "edit" ? `Edit ${employee?.fullName ?? "employee"}` : "Add employee"} wide>
-      {inviteResult ? (
+      {result ? (
         <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          <div className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${result.emailed ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />
-            <p>Invitation created. Send this secure, single-purpose link directly to the employee (it expires in 7 days). It is shown only once.</p>
+            <p>
+              {result.kind === "invite"
+                ? result.emailed
+                  ? "Invitation email sent to the employee — they'll use this link to set their password (valid 7 days)."
+                  : "SMTP isn't configured, so no email was sent. Share this secure, single-purpose invite link directly with the employee (valid 7 days). Configure SMTP in Admin → Settings & Integrations to send automatically next time."
+                : result.emailed
+                  ? "Employee created and a confirmation email was sent — they must click the link in that email before signing in."
+                  : "Employee created (pending email confirmation). No email was sent (SMTP not configured), so share this confirmation link directly — they must open it before signing in. It is valid for 24 hours."}
+            </p>
           </div>
           <div className="flex gap-2">
-            <Input readOnly value={inviteResult} className="font-mono text-xs" />
-            <Button variant="secondary" onClick={() => onInviteLink(inviteResult)}><Copy className="h-4 w-4" />Copy</Button>
+            <Input readOnly value={result.url} className="font-mono text-xs" />
+            <Button variant="secondary" onClick={() => onInviteLink(result.url)}><Copy className="h-4 w-4" />Copy</Button>
           </div>
           <div className="flex justify-end"><Button onClick={onDone}>Done</Button></div>
         </div>
@@ -280,7 +291,7 @@ function EmployeeFormModal({ mode, employee, onClose, onDone, onInviteLink }: {
             <Field label="Company email" error={errors.email?.message}><Input type="email" placeholder="priya@company.com" {...register("email")} /></Field>
           </div>
           {mode === "create" && !inviteMode && (
-            <Field label="Temporary password" error={errors.password?.message} hint="The employee should change it after first sign-in."><Input type="text" placeholder="Min. 8 characters" {...register("password")} /></Field>
+            <Field label="Temporary password" error={errors.password?.message} hint="We'll email them a confirmation link — they must confirm before signing in, then can change this password in Profile."><Input type="text" placeholder="Min. 8 characters" {...register("password")} /></Field>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Role (permissions)" error={errors.roleId?.message} hint="Designation is separate from role. You cannot assign a role >= your own privilege.">

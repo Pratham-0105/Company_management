@@ -90,6 +90,7 @@ export default function ProfilePage() {
               <Badge tone={user.status === "active" ? "green" : "gray"}>{titleCase(user.status)}</Badge>
               {user.profile?.employeeCode && <Badge tone="gray">{user.profile.employeeCode}</Badge>}
               {user.profile?.designation && <Badge tone="violet">{user.profile.designation}</Badge>}
+              {user.emailVerifiedAt ? <Badge tone="green">Email confirmed</Badge> : <Badge tone="amber">Email not confirmed</Badge>}
             </div>
             <p className="mt-2 text-[13px] text-ink-500">
               {deptName(typeof user.profile?.department === "string" || (user.profile?.department && typeof user.profile.department === "object") ? user.profile!.department as any : null, departments.data)}

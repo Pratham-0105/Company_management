@@ -4,7 +4,7 @@ import { ShieldCheck } from "lucide-react";
 import { useAuth } from "./store/AuthContext";
 import { AppLayout } from "./components/Layout";
 import { EmptyState } from "./components/ui";
-import LoginPage, { AcceptInvitePage, ForgotPasswordPage, ResetPasswordPage } from "./pages/Login";
+import LoginPage, { AcceptInvitePage, ForgotPasswordPage, ResetPasswordPage, VerifyEmailPage } from "./pages/Login";
 import DashboardPage from "./pages/Dashboard";
 import TasksPage from "./pages/Tasks";
 import TaskDetailPage from "./pages/TaskDetail";
@@ -56,6 +56,7 @@ export default function App() {
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/accept-invite" element={<AcceptInvitePage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
 
       <Route element={<Protected><AppLayout /></Protected>}>
         <Route index element={<DashboardPage />} />

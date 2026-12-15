@@ -9,7 +9,8 @@ import { badRequest, conflict, forbidden, notFound, ok, paginated, pageParams, a
 import { hasPermission, isSuperAdmin, type AuthUserContext } from "../../lib/permissions.js";
 import { notify } from "../../lib/notify.js";
 import { authenticate, requirePermission } from "../../middleware/auth.js";
-import { EmployeeProfile, Invitation, Session, User, USER_STATUSES } from "../../models/User.js";
+import { EmailVerificationToken, EmployeeProfile, Invitation, Session, User, USER_STATUSES } from "../../models/User.js";
+import { sendEmailVerification, sendInvitationEmail } from "../../lib/mail.js";
 import { Role } from "../../models/Role.js";
 import { Department } from "../../models/Organization.js";
 import { AuditLog } from "../../models/System.js";
@@ -137,7 +138,9 @@ usersRouter.post("/", requirePermission("users.create"), asyncHandler(async (req
   const user = await User.create({
     email: data.email.toLowerCase(), role: role._id,
     passwordHash: data.password ? await hp(data.password) : undefined,
-    status: data.password ? "active" : "invited",
+    // Password-created accounts must confirm their email before first sign-in;
+    // invite-created accounts activate when the invite is accepted.
+    status: "invited",
   });
   try {
     await EmployeeProfile.create({
@@ -153,13 +156,29 @@ usersRouter.post("/", requirePermission("users.create"), asyncHandler(async (req
     throw e;
   }
   let inviteToken: string | null = null;
+  let verificationToken: string | null = null;
+  let emailed = false;
+  const inviterProfile = await EmployeeProfile.findOne({ user: req.auth!.id }).select("fullName").lean();
   if (data.invite && !data.password) {
     const created = await createInvitationRecord(data.email, { ...data, role: role._id }, req.auth!.id);
     inviteToken = created.token;
+    const acceptUrl = `${env.frontendUrl}/accept-invite?token=${inviteToken}`;
+    emailed = (await sendInvitationEmail({ email: data.email.toLowerCase(), name: data.fullName, inviterName: inviterProfile?.fullName, acceptUrl })).sent;
+    if (!env.isProd) console.log(`[dev] invite for ${data.email}: ${acceptUrl}`);
+  } else if (data.password) {
+    verificationToken = randomToken();
+    await EmailVerificationToken.create({ user: user._id, tokenHash: sha256(verificationToken), expiresAt: new Date(Date.now() + 24 * 3600_000) });
+    emailed = (await sendEmailVerification({ email: data.email.toLowerCase(), name: data.fullName, token: verificationToken })).sent;
   }
   await auditFor(req, data.invite && !data.password ? "employee.invited" : "employee.created", "User", user._id, { email: data.email, role: role.code });
-  if (inviteToken && !env.isProd) console.log(`[dev] invite for ${data.email}: ${env.frontendUrl}/accept-invite?token=${inviteToken}`);
-  ok(res, { user: await serializeUser(String(user._id)), inviteToken }, 201);
+  ok(res, {
+    user: await serializeUser(String(user._id)),
+    inviteToken,
+    verificationRequired: !!data.password,
+    // Admin-visible fallback link (same trust level as inviteToken): share manually if email wasn't sent.
+    verificationUrl: verificationToken ? `${env.frontendUrl}/verify-email?token=${verificationToken}` : null,
+    emailed,
+  }, 201);
 }));
 
 // --- Invitations ---
@@ -173,8 +192,11 @@ usersRouter.post("/invitations", requirePermission("users.invite"), asyncHandler
   const existing = await User.findOne({ email: data.email.toLowerCase() }).lean();
   if (existing && existing.status !== "invited") throw conflict("Employee already exists");
   const { invite, token } = await createInvitationRecord(data.email, { ...data, role: role._id }, req.auth!.id);
-  await auditFor(req, "employee.invited", "Invitation", invite._id, { email: data.email });
-  ok(res, { invitationId: String(invite._id), inviteToken: token, expiresAt: invite.expiresAt, acceptUrl: `${env.frontendUrl}/accept-invite?token=${token}` }, 201);
+  const acceptUrl = `${env.frontendUrl}/accept-invite?token=${token}`;
+  const inviterProfile = await EmployeeProfile.findOne({ user: req.auth!.id }).select("fullName").lean();
+  const emailed = (await sendInvitationEmail({ email: data.email.toLowerCase(), name: data.fullName, inviterName: inviterProfile?.fullName, acceptUrl })).sent;
+  await auditFor(req, "employee.invited", "Invitation", invite._id, { email: data.email, emailed });
+  ok(res, { invitationId: String(invite._id), inviteToken: token, expiresAt: invite.expiresAt, acceptUrl, emailed }, 201);
 }));
 usersRouter.delete("/invitations/:id", requirePermission("users.invite"), asyncHandler(async (req, res) => {
   const inv = await Invitation.findOneAndUpdate({ _id: assertId(req.params.id, "invitation id"), status: "pending" }, { status: "revoked" });

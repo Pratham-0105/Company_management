@@ -109,7 +109,7 @@ export default function LoginPage() {
             </Field>
             {serverError && <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">{serverError}</div>}
             <div className="flex items-center justify-between">
-              <span />
+              <Link to="/verify-email" className="text-[13px] font-medium text-brand-700 hover:underline">Resend confirmation email</Link>
               <Link to="/forgot-password" className="text-[13px] font-medium text-brand-700 hover:underline">Forgot password?</Link>
             </div>
             <Button type="submit" loading={isSubmitting} className="w-full" size="md">Sign in <ArrowRight className="h-4 w-4" /></Button>
@@ -247,6 +247,64 @@ export function AcceptInvitePage() {
           <Button type="submit" loading={isSubmitting} className="w-full">Activate account <ArrowRight className="h-4 w-4" /></Button>
         </form>
       )}
+    </AuthShell>
+  );
+}
+
+export function VerifyEmailPage() {
+  const [params] = useSearchParams();
+  const token = params.get("token") ?? "";
+  const navigate = useNavigate();
+  const [state, setState] = useState<"idle" | "verifying" | "done" | "error">("idle");
+  const [error, setError] = useState("");
+  const [resendEmail, setResendEmail] = useState("");
+  const [resendMsg, setResendMsg] = useState("");
+
+  const verify = async () => {
+    setState("verifying"); setError("");
+    try {
+      await api.post("/api/auth/verify-email", { token });
+      setState("done");
+    } catch (e) {
+      setState("error"); setError(errMessage(e));
+    }
+  };
+
+  const resend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResendMsg("");
+    try {
+      const d = await api.post<{ message: string; devVerificationToken?: string }>("/api/auth/resend-verification", { email: resendEmail.trim() });
+      setResendMsg(d.devVerificationToken ? `Dev mode link: /verify-email?token=${d.devVerificationToken}` : d.message);
+    } catch (err) { setResendMsg(errMessage(err)); }
+  };
+
+  return (
+    <AuthShell title="Confirm your email" subtitle={token ? "Activate your company account by confirming this email address." : "Enter your email and we'll send you a confirmation link."}>
+      {token && state !== "done" && (
+        <div className="mb-5">
+          {state === "error" && <p className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+          <Button className="w-full" loading={state === "verifying"} disabled={state === "verifying"} onClick={() => void verify()}>
+            <ShieldCheck className="h-4 w-4" />Confirm email & activate account
+          </Button>
+        </div>
+      )}
+      {state === "done" && (
+        <div className="mb-5 space-y-3 text-center">
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            ✅ Email confirmed — your account is active. A welcome email is on its way (if mail is configured).
+          </div>
+          <Button className="w-full" onClick={() => navigate("/login", { replace: true })}>Continue to sign in</Button>
+        </div>
+      )}
+      <form onSubmit={resend} className="space-y-3 border-t border-ink-100 pt-4" noValidate>
+        <p className="text-[13px] text-ink-500">Didn't get the email, or did the link expire? Request a new confirmation link:</p>
+        <div className="flex gap-2">
+          <Input type="email" required placeholder="you@company.com" value={resendEmail} onChange={(e) => setResendEmail(e.target.value)} />
+          <Button type="submit" variant="secondary">Resend</Button>
+        </div>
+        {resendMsg && <p className="break-all text-[13px] text-ink-600">{resendMsg}</p>}
+      </form>
     </AuthShell>
   );
 }

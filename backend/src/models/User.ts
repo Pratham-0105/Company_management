@@ -11,6 +11,7 @@ const userSchema = new Schema({
   role: { type: Schema.Types.ObjectId, ref: "Role", required: true },
   lastLoginAt: Date,
   lastActiveAt: Date,
+  emailVerifiedAt: { type: Date, default: null },
   notificationPrefs: { type: Schema.Types.Mixed, default: () => ({ ...notificationPrefsDefault }) },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date, default: Date.now },
@@ -75,5 +76,14 @@ const resetSchema = new Schema({
   createdAt: { type: Date, default: Date.now },
 });
 export const PasswordResetToken = model("PasswordResetToken", resetSchema);
+
+const verificationSchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  tokenHash: { type: String, required: true, index: true },
+  expiresAt: { type: Date, required: true },
+  usedAt: { type: Date, default: null },
+  createdAt: { type: Date, default: Date.now },
+});
+export const EmailVerificationToken = model("EmailVerificationToken", verificationSchema);
 
 export type Id = Types.ObjectId | string;

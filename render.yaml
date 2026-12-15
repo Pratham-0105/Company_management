@@ -1,6 +1,7 @@
 # Render Blueprint — free-tier single web service (SPA + API + Socket.IO, same origin).
+# Storage starts on local disk; switch STORAGE_PROVIDER to s3 later (see HOSTING.md).
 # Import at https://dashboard.render.com -> New -> Blueprint, pointing at this repo.
-# Full step-by-step (Atlas + R2 + env vars): HOSTING.md
+# Full step-by-step (Atlas + env vars): HOSTING.md
 services:
   - type: web
     name: company-workspace
@@ -31,17 +32,12 @@ services:
         value: Company Admin
       - key: FRONTEND_URL
         sync: false   # your service URL, e.g. https://company-workspace.onrender.com
+      # Storage phase 1: local disk (ephemeral on Render free — files can be lost
+      # on redeploy/restart). Later: set STORAGE_PROVIDER=s3 + S3_* vars for
+      # R2/Backblaze/etc and run `TARGET_STORAGE_PROVIDER=s3 npm run migrate-storage`.
       - key: STORAGE_PROVIDER
-        value: s3
-      - key: S3_BUCKET
-        sync: false   # Cloudflare R2 bucket name
-      - key: S3_REGION
-        value: auto
-      - key: S3_ENDPOINT
-        sync: false   # https://<account-id>.r2.cloudflarestorage.com
-      - key: S3_ACCESS_KEY_ID
-        sync: false
-      - key: S3_SECRET_ACCESS_KEY
-        sync: false
+        value: local
+      - key: STORAGE_LOCAL_PATH
+        value: ./storage-data
       - key: MAX_FILE_MB
         value: "25"

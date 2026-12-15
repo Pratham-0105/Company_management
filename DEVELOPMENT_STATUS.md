@@ -63,8 +63,8 @@ Last updated: 2026-12-15 (Phase 0–7 core implemented and tested locally; see b
 - Trade-off flagged at kickoff: single-node Mongo transactions — see above.
 
 ## Hosting (chosen: free PaaS)
-- Render (free Docker web service, blueprint `render.yaml`) + MongoDB Atlas M0 + Cloudflare R2. Single production image (root `Dockerfile`) serves the built SPA same-origin; `AUTO_SEED=true` runs the idempotent bootstrap (`lib/bootstrap.ts`, shared with `npm run seed`) on first boot since free PaaS has no shell. Step-by-step: `HOSTING.md`.
-- Pending user actions: push to GitHub (no credentials in the dev environment), create Atlas/R2 accounts, import the Blueprint, fill env vars. Docker/Render/R2 not yet exercised live (no accounts available here) — same caveat as the S3 adapter.
+- Render (free Docker web service, blueprint `render.yaml`) + MongoDB Atlas M0; storage starts on local disk (user chose to defer Cloudflare R2 / other object storage to a later phase — swap is env vars + `migrate-storage`, no code changes). Single production image (root `Dockerfile`) serves the built SPA same-origin; `AUTO_SEED=true` runs the idempotent bootstrap (`lib/bootstrap.ts`, shared with `npm run seed`) on first boot since free PaaS has no shell. Step-by-step: `HOSTING.md`.
+- Status: code pushed to GitHub (`main`); Atlas cluster created by user. Pending: import the Render Blueprint + fill env vars (Atlas URI, seed admin). Docker/Render not yet exercised live (no accounts available here) — same caveat as the S3 adapter.
 
 ## Next recommended task
-Complete the Render deploy per `HOSTING.md`, verify login + a file upload/download round-trip on R2, then do a backup/restore drill (mongodump + R2 versioning) before inviting the whole team.
+Complete the Render deploy per `HOSTING.md`, verify login + a file upload/download round-trip, then do a backup/restore drill (mongodump) before inviting the whole team; pick a persistent object store before relying on uploaded files (local disk on Render free is ephemeral).

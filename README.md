@@ -59,7 +59,7 @@ docker compose exec backend npm run seed
 
 (Only `mongo` starts by default: `docker compose up -d mongo`.)
 
-### Free PaaS hosting (Render + Atlas + R2)
+### Free PaaS hosting (Render + Atlas; local storage now, S3-compatible later)
 
 Step-by-step for a $0/month deployment (`*.onrender.com` URL, no domain needed): see **[HOSTING.md](HOSTING.md)**. The single-service production image is the root `Dockerfile` (SPA served by the backend), deployed via the `render.yaml` blueprint; first-boot Super Admin creation happens automatically with `AUTO_SEED=true`.
 

@@ -12,6 +12,7 @@
     "migrate-storage": "tsx src/scripts/migrate-storage.ts",
     "test-email": "tsx src/scripts/send-test-email.ts",
     "google-drive-auth": "tsx src/scripts/google-drive-auth.ts",
+    "test-drive": "tsx src/scripts/test-drive.ts",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {

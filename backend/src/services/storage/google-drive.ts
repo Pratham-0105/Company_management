@@ -96,7 +96,7 @@ export class GoogleDriveStorageProvider implements StorageProvider {
     );
     const tail = Buffer.from(`\r\n--${boundary}--`, "utf8");
     const token = await this.token();
-    const res = await fetch(`${DRIVE_API}/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true`, {
+    const res = await fetch(`https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": `multipart/related; boundary=${boundary}` },
       body: new Uint8Array(Buffer.concat([head, data, tail])),
@@ -128,10 +128,10 @@ export class GoogleDriveStorageProvider implements StorageProvider {
 
   async usage(): Promise<StorageUsage> {
     try {
-      const res = await this.api("/about?fields=storageQuota,storageUse");
+      const res = await this.api("/about?fields=storageQuota");
       if (!res.ok) return { usedBytes: null, quotaBytes: null, provider: this.name, available: false, error: `Drive about failed (${res.status})` };
-      const json = (await res.json()) as { storageUse?: string; storageQuota?: { usage?: string; limit?: string } };
-      const used = parseInt(json.storageUse ?? json.storageQuota?.usage ?? "0", 10);
+      const json = (await res.json()) as { storageQuota?: { usage?: string; usageInDrive?: string; limit?: string } };
+      const used = parseInt(json.storageQuota?.usageInDrive ?? json.storageQuota?.usage ?? "0", 10);
       const limit = parseInt(json.storageQuota?.limit ?? "0", 10);
       return { usedBytes: Number.isFinite(used) ? used : null, quotaBytes: limit > 0 ? limit : null, provider: this.name, available: true };
     } catch (e) {

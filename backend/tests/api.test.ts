@@ -145,6 +145,7 @@ test("brevo api provider: sendMail posts to api.brevo.com with api-key header (m
     const r = await sendMail({ to: "emp@example.com", subject: "You're invited", text: "hello", html: "<p>hello</p>" });
     assert.equal(r.sent, true);
     assert.equal(captured.url, "https://api.brevo.com/v3/smtp/email");
+    // (drive upload URL asserted in the google-drive provider test below)
     assert.equal(captured.init.method, "POST");
     assert.equal(captured.init.headers["api-key"], "xkeysib-testkey");
     const body = JSON.parse(captured.init.body);
@@ -164,6 +165,7 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
   const origFetch = globalThis.fetch;
   const saved = { ...env.googleDrive };
   let uploadBody = "";
+  let uploadUrl = "";
   let deletedPath = "";
   (globalThis as any).fetch = async (url: string, init: any = {}) => {
     const u = String(url);
@@ -171,6 +173,7 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
       return new Response(JSON.stringify({ access_token: "tok-1", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (u.includes("/upload/drive/v3/files")) {
+      uploadUrl = u;
       uploadBody = Buffer.from(init.body).toString("utf8");
       return new Response(JSON.stringify({ id: "file123" }), { status: 200, headers: { "content-type": "application/json" } });
     }
@@ -199,6 +202,7 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
     const put = await drive.put("files/uuid-123/report.pdf", Buffer.from("PDFDATA"), "application/pdf");
     assert.equal(put.key, "drive:file123");
     assert.equal(put.size, 7);
+    assert.ok(uploadUrl.startsWith("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"), `correct upload endpoint, got ${uploadUrl}`);
     assert.ok(uploadBody.includes("report.pdf"), "multipart body includes filename");
     assert.ok(uploadBody.includes("folder-1"), "multipart metadata parents the app folder");
     assert.equal((await drive.get("drive:file123")).toString(), "hello-drive");

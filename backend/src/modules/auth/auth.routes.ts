@@ -20,6 +20,9 @@ function setCookies(res: Response, access: string, refresh: string) {
   res.cookie("cw_access", access, { httpOnly: true, sameSite: "lax", secure, path: "/", maxAge: env.accessTtlMin * 60_000 });
   res.cookie("cw_refresh", refresh, { httpOnly: true, sameSite: "lax", secure, path: "/api/auth", maxAge: env.refreshTtlDays * 86400_000 });
 }
+/** Desktop/mobile clients (no cookie jar) identify via x-client: desktop and receive tokens in the JSON body. */
+const wantsDesktop = (req: any) => req.headers?.["x-client"] === "desktop";
+
 function clearCookies(res: Response) {
   res.cookie("cw_access", "", { httpOnly: true, path: "/", expires: new Date(0) });
   res.cookie("cw_refresh", "", { httpOnly: true, path: "/api/auth", expires: new Date(0) });
@@ -33,7 +36,7 @@ async function newSession(req: any, res: Response, user: any, roleCode: string) 
   await session.save();
   const access = signAccessToken(user, roleCode, String(session._id));
   setCookies(res, access, refresh);
-  return { access, sessionId: String(session._id) };
+  return { access, refresh, sessionId: String(session._id) };
 }
 
 /** Thin wrapper kept for internal callers; real sending lives in lib/mail.ts (Nodemailer/SMTP). */
@@ -61,11 +64,11 @@ authRouter.post("/login", loginLimiter, asyncHandler(async (req, res) => {
   if (user.status === "invited") throw forbidden("Please confirm your email (check your inbox for the verification link) or accept your invitation first.");
   const role = await Role.findById(user.role).lean();
   if (!role) return fail();
-  const { access } = await newSession(req, res, user, role.code);
+  const { access, refresh } = await newSession(req, res, user, role.code);
   await User.updateOne({ _id: user._id }, { lastLoginAt: new Date(), lastActiveAt: new Date() });
   await audit(req, String(user._id), user.email, "auth.login", "User", user._id, {});
   const me = await serializeUser(String(user._id));
-  ok(res, { user: me, accessToken: access });
+  ok(res, { user: me, accessToken: access, ...(wantsDesktop(req) ? { refreshToken: refresh } : {}) });
 }));
 
 authRouter.post("/google", loginLimiter, asyncHandler(async (req, res) => {
@@ -87,14 +90,19 @@ authRouter.post("/google", loginLimiter, asyncHandler(async (req, res) => {
   }
   const role = await Role.findById(user!.role).lean();
   if (!role) throw unauthorized("Invalid account");
-  const { access } = await newSession(req, res, user!, role.code);
+  const { access, refresh } = await newSession(req, res, user!, role.code);
   await User.updateOne({ _id: user!._id }, { lastLoginAt: new Date() });
   await audit(req, String(user!._id), email, "auth.google_login", "User", user!._id, {});
-  ok(res, { user: await serializeUser(String(user!._id)), accessToken: access });
+  ok(res, { user: await serializeUser(String(user!._id)), accessToken: access, ...(wantsDesktop(req) ? { refreshToken: refresh } : {}) });
 }));
 
 authRouter.post("/refresh", asyncHandler(async (req, res) => {
-  const token = (req.cookies?.cw_refresh as string) ?? "";
+  // Token sources: httpOnly cookie (web), JSON body {refreshToken} or Bearer refresh token (desktop/mobile, no cookie jar).
+  const cookieToken = (req.cookies?.cw_refresh as string) ?? "";
+  const bodyToken = typeof req.body?.refreshToken === "string" ? req.body.refreshToken : "";
+  const bearerToken = req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : "";
+  const token = cookieToken || bodyToken || bearerToken;
+  const viaToken = !cookieToken && (!!bodyToken || !!bearerToken);
   if (!token) throw unauthorized("No refresh session");
   let payload;
   try { payload = verifyRefreshToken(token); } catch { throw unauthorized("Invalid refresh session"); }
@@ -108,11 +116,13 @@ authRouter.post("/refresh", asyncHandler(async (req, res) => {
   await Session.updateOne({ _id: payload.sid }, { refreshTokenHash: sha256(newRefresh), lastUsedAt: new Date() });
   const access = signAccessToken(user, ctx.roleCode, payload.sid);
   setCookies(res, access, newRefresh);
-  ok(res, { user: await serializeUser(String(user._id)), accessToken: access });
+  ok(res, { user: await serializeUser(String(user._id)), accessToken: access, ...(viaToken || wantsDesktop(req) ? { refreshToken: newRefresh } : {}) });
 }));
 
 authRouter.post("/logout", asyncHandler(async (req, res) => {
-  const token = (req.cookies?.cw_refresh as string) ?? "";
+  const token = ((req.cookies?.cw_refresh as string) ?? "")
+    || (typeof req.body?.refreshToken === "string" ? req.body.refreshToken : "")
+    || (req.headers.authorization?.startsWith("Bearer ") ? req.headers.authorization.slice(7) : "");
   try {
     const payload = verifyRefreshToken(token);
     await Session.updateOne({ _id: payload.sid }, { revokedAt: new Date() });
@@ -173,8 +183,8 @@ authRouter.post("/accept-invite", asyncHandler(async (req, res) => {
   // Owning the invite link (delivered to the invited email) proves the address — welcome them.
   await sendWelcomeEmail({ email: user.email, name: fullName ?? invite.fullName ?? user.email.split("@")[0] });
   const role = await Role.findById(user.role).lean();
-  const { access } = await newSession(req, res, user, role?.code ?? "employee");
-  ok(res, { user: await serializeUser(String(user._id)), accessToken: access });
+  const { access, refresh } = await newSession(req, res, user, role?.code ?? "employee");
+  ok(res, { user: await serializeUser(String(user._id)), accessToken: access, ...(wantsDesktop(req) ? { refreshToken: refresh } : {}) });
 }));
 
 authRouter.post("/verify-email", asyncHandler(async (req, res) => {

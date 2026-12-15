@@ -3,6 +3,28 @@
 const configured = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "");
 export const API_BASE = configured || (import.meta.env.DEV ? "http://localhost:5050" : "");
 
+/** Desktop (Tauri) mode: webview origins can't rely on cross-site cookies, so
+ *  the app uses Bearer tokens stored in the webview's local storage instead.
+ *  The backend API is identical (same Bearer support as mobile). */
+export const IS_DESKTOP = (import.meta.env.VITE_DESKTOP as string | undefined) === "true";
+const ACCESS_KEY = "cw_desktop_access";
+const REFRESH_KEY = "cw_desktop_refresh";
+export function getDesktopToken(): string | null {
+  try { return localStorage.getItem(ACCESS_KEY); } catch { return null; }
+}
+export function getDesktopRefresh(): string | null {
+  try { return localStorage.getItem(REFRESH_KEY); } catch { return null; }
+}
+export function setDesktopTokens(access?: string | null, refresh?: string | null) {
+  try {
+    if (access) localStorage.setItem(ACCESS_KEY, access);
+    if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
+  } catch { /* storage unavailable */ }
+}
+export function clearDesktopTokens() {
+  try { localStorage.removeItem(ACCESS_KEY); localStorage.removeItem(REFRESH_KEY); } catch { /* ignore */ }
+}
+
 export class ApiError extends Error {
   status: number; code: string; details?: unknown;
   constructor(message: string, status: number, code = "ERROR", details?: unknown) {
@@ -13,10 +35,25 @@ export class ApiError extends Error {
 let refreshPromise: Promise<boolean> | null = null;
 async function tryRefresh(): Promise<boolean> {
   if (!refreshPromise) {
-    refreshPromise = fetch(`${API_BASE}/api/auth/refresh`, { method: "POST", credentials: "include", headers: { "x-csrf-protection": "1" } })
-      .then((r) => r.ok)
-      .catch(() => false)
-      .finally(() => { refreshPromise = null; });
+    refreshPromise = (async () => {
+      try {
+        if (IS_DESKTOP) {
+          const rt = getDesktopRefresh();
+          if (!rt) return false;
+          const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-client": "desktop" },
+            body: JSON.stringify({ refreshToken: rt }),
+          });
+          if (!res.ok) return false;
+          const payload = await res.json().catch(() => null);
+          setDesktopTokens(payload?.data?.accessToken ?? null, payload?.data?.refreshToken ?? null);
+          return true;
+        }
+        const res = await fetch(`${API_BASE}/api/auth/refresh`, { method: "POST", credentials: "include", headers: { "x-csrf-protection": "1" } });
+        return res.ok;
+      } catch { return false; }
+    })().finally(() => { refreshPromise = null; });
   }
   return refreshPromise;
 }
@@ -31,6 +68,11 @@ export async function apiRequest<T = any>(path: string, opts: RequestOpts = {}):
   const method = opts.method ?? "GET";
   const headers: Record<string, string> = {};
   if (method !== "GET") headers["x-csrf-protection"] = "1";
+  if (IS_DESKTOP) {
+    headers["x-client"] = "desktop";
+    const tok = getDesktopToken();
+    if (tok) headers.Authorization = `Bearer ${tok}`;
+  }
   let body: BodyInit | undefined;
   if (opts.form) body = opts.form;
   else if (opts.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(opts.body); }

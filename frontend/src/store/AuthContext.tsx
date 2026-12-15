@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api } from "../lib/api";
+import { api, IS_DESKTOP, clearDesktopTokens, getDesktopToken, setDesktopTokens } from "../lib/api";
 import { connectSocket, disconnectSocket } from "../lib/socket";
 import type { CurrentUser } from "../lib/types";
 
@@ -22,10 +22,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async (): Promise<CurrentUser | null> => {
     try {
-      const data = await api.post<{ user: CurrentUser }>("/api/auth/refresh");
+      // Desktop: validate the stored Bearer token first (api layer auto-refreshes on 401 via the stored refresh token).
+      if (IS_DESKTOP && getDesktopToken()) {
+        const me = await api.get<{ user: CurrentUser }>("/api/auth/me");
+        setUser(me.user);
+        return me.user;
+      }
+      const data = await api.post<{ user: CurrentUser; accessToken?: string; refreshToken?: string }>("/api/auth/refresh", IS_DESKTOP ? { refreshToken: "" } : undefined);
+      if (IS_DESKTOP) setDesktopTokens(data.accessToken ?? null, data.refreshToken ?? null);
       setUser(data.user);
       return data.user;
     } catch {
+      if (IS_DESKTOP) clearDesktopTokens();
       setUser(null);
       return null;
     }
@@ -41,19 +49,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.id]); // reconnect per identity change
 
   const login = useCallback(async (email: string, password: string) => {
-    const data = await api.post<{ user: CurrentUser }>("/api/auth/login", { email, password });
+    const data = await api.post<{ user: CurrentUser; accessToken?: string; refreshToken?: string }>("/api/auth/login", { email, password });
+    if (IS_DESKTOP) setDesktopTokens(data.accessToken ?? null, data.refreshToken ?? null);
     setUser(data.user);
     return data.user;
   }, []);
 
   const loginWithGoogleToken = useCallback(async (idToken: string) => {
-    const data = await api.post<{ user: CurrentUser }>("/api/auth/google", { idToken });
+    const data = await api.post<{ user: CurrentUser; accessToken?: string; refreshToken?: string }>("/api/auth/google", { idToken });
+    if (IS_DESKTOP) setDesktopTokens(data.accessToken ?? null, data.refreshToken ?? null);
     setUser(data.user);
     return data.user;
   }, []);
 
   const logout = useCallback(async () => {
-    try { await api.post("/api/auth/logout"); } catch { /* already out */ }
+    try { await api.post("/api/auth/logout", IS_DESKTOP ? { refreshToken: "" } : undefined); } catch { /* already out */ }
+    if (IS_DESKTOP) clearDesktopTokens();
     disconnectSocket();
     setUser(null);
   }, []);

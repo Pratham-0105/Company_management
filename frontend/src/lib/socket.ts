@@ -1,5 +1,5 @@
 import { io, type Socket } from "socket.io-client";
-import { API_BASE } from "./api";
+import { API_BASE, IS_DESKTOP, getDesktopToken } from "./api";
 
 let socket: Socket | null = null;
 export function getSocket(): Socket {
@@ -10,6 +10,8 @@ export function getSocket(): Socket {
       autoConnect: false,
       reconnection: true,
       reconnectionAttempts: 10,
+      // Desktop webviews authenticate the socket handshake with the Bearer token (re-read on every (re)connect).
+      auth: IS_DESKTOP ? (cb) => cb({ token: getDesktopToken() ?? undefined }) : undefined,
     });
   }
   return socket;

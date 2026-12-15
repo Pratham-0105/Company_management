@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, FolderLock, FolderOpen, KeyRound, ListChecks, Lock, Mail, MessagesSquare, ShieldCheck } from "lucide-react";
-import { api, ApiError } from "../lib/api";
+import { api, ApiError, IS_DESKTOP, setDesktopTokens } from "../lib/api";
 import { useAuth } from "../store/AuthContext";
 import { Button, Field, Input, toast } from "../components/ui";
 import { errMessage } from "../lib/utils";
@@ -228,7 +228,8 @@ export function AcceptInvitePage() {
   const onSubmit = async (vals: z.infer<typeof acceptSchema>) => {
     setError("");
     try {
-      const data = await api.post<{ user: any }>("/api/auth/accept-invite", { token, password: vals.password, fullName: vals.fullName || undefined });
+      const data = await api.post<{ user: any; accessToken?: string; refreshToken?: string }>("/api/auth/accept-invite", { token, password: vals.password, fullName: vals.fullName || undefined });
+      if (IS_DESKTOP) setDesktopTokens(data.accessToken ?? null, data.refreshToken ?? null);
       setUser(data.user);
       toast("Welcome aboard — your account is active.");
       navigate("/", { replace: true });

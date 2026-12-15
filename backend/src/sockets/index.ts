@@ -11,7 +11,7 @@ const onlineUsers = new Map<string, number>(); // userId -> socket count
 
 export function initSockets(httpServer: HttpServer) {
   const io = new Server(httpServer, {
-    cors: { origin: [...new Set([...(process.env.FRONTEND_URL ?? "http://localhost:5173").split(",").map((s) => s.trim()).filter(Boolean), "http://localhost:5173", "http://localhost:4173"])], credentials: true },
+    cors: { origin: [...new Set([...(process.env.FRONTEND_URL ?? "http://localhost:5173").split(",").map((s) => s.trim()).filter(Boolean), "http://localhost:5173", "http://localhost:4173", "https://tauri.localhost", "tauri://localhost"])], credentials: true },
     transports: ["websocket", "polling"],
   });
   setIo(io);

@@ -264,6 +264,21 @@ test("critical scenarios (sequential)", async (t) => {
     const me = await engAgent.get("/api/auth/me");
     assert.equal(me.status, 200);
     assert.ok(me.body.data.user.permissions.includes("files.view"));
+    // Desktop clients (x-client: desktop) get refresh tokens in-body and can refresh without cookies.
+    const deskLogin = await request(app).post("/api/auth/login").set(CSRF).set("x-client", "desktop").send({ email: "eng@test.local", password: PW });
+    assert.equal(deskLogin.status, 200);
+    assert.ok(deskLogin.body.data.refreshToken, "desktop login returns refreshToken");
+    assert.equal(deskLogin.body.data.user.email, "eng@test.local");
+    await new Promise((r) => setTimeout(r, 1100)); // JWT iat is second-granular; wait so rotated token differs
+    const refreshed = await request(app).post("/api/auth/refresh").set(CSRF).set("x-client", "desktop").send({ refreshToken: deskLogin.body.data.refreshToken });
+    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
+    assert.ok(refreshed.body.data.accessToken);
+    assert.ok(refreshed.body.data.refreshToken);
+    assert.notEqual(refreshed.body.data.refreshToken, deskLogin.body.data.refreshToken);
+    // Old (rotated-out) refresh token is rejected on reuse; Bearer refresh also works.
+    assert.equal((await request(app).post("/api/auth/refresh").set(CSRF).send({ refreshToken: deskLogin.body.data.refreshToken })).status, 401);
+    const bearerRefreshed = await request(app).post("/api/auth/refresh").set(CSRF).set("Authorization", `Bearer ${refreshed.body.data.refreshToken}`).send({});
+    assert.equal(bearerRefreshed.status, 200);
     const unauth = await request(app).get("/api/auth/me");
     assert.equal(unauth.status, 401);
   });

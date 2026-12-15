@@ -14,6 +14,9 @@ export interface StorageProvider {
   put(key: string, data: Buffer, mimeType: string): Promise<StoredObject>;
   get(key: string): Promise<Buffer>;
   delete(key: string): Promise<void>;
+  /** Optional soft-delete sync (e.g. Google Drive trash): move object to provider trash without destroying bytes, so an app-level restore can bring it back. */
+  trash?(key: string): Promise<void>;
+  restore?(key: string): Promise<void>;
   exists(key: string): Promise<boolean>;
   /** Short-lived URL when the backend supports it (S3/R2); null = stream through backend after authz. */
   signedUrl(key: string, expiresSeconds?: number): Promise<string | null>;

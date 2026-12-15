@@ -167,6 +167,7 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
   let uploadBody = "";
   let uploadUrl = "";
   let deletedPath = "";
+  const patchBodies: string[] = [];
   (globalThis as any).fetch = async (url: string, init: any = {}) => {
     const u = String(url);
     if (u.includes("oauth2.googleapis.com/token")) {
@@ -182,6 +183,10 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
     }
     if (u.includes("/drive/v3/about")) {
       return new Response(JSON.stringify({ storageUse: "12345", storageQuota: { limit: "15000000000", usage: "12345" } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (u.includes("/drive/v3/files/") && (init.method ?? "GET") === "PATCH") {
+      patchBodies.push(String(init.body ?? ""));
+      return new Response(JSON.stringify({ id: "file123", trashed: String(init.body ?? "").includes("true") }), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (u.includes("/drive/v3/files/") && (init.method ?? "GET") === "DELETE") {
       deletedPath = u;
@@ -207,6 +212,9 @@ test("google drive provider: token+folder+multipart upload, get, exists, delete,
     assert.ok(uploadBody.includes("folder-1"), "multipart metadata parents the app folder");
     assert.equal((await drive.get("drive:file123")).toString(), "hello-drive");
     assert.equal(await drive.exists("drive:file123"), true);
+    await drive.trash!("drive:file123");
+    await drive.restore!("drive:file123");
+    assert.deepEqual(patchBodies, ['{"trashed":true}', '{"trashed":false}']);
     await drive.delete("drive:file123");
     assert.ok(deletedPath.includes("file123"));
     const usage = await drive.usage();

@@ -112,6 +112,17 @@ export class GoogleDriveStorageProvider implements StorageProvider {
     return Buffer.from(await res.arrayBuffer());
   }
 
+  private async patchTrashed(key: string, trashed: boolean): Promise<void> {
+    const res = await this.api(`/files/${encodeURIComponent(this.fileId(key))}?supportsAllDrives=true`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ trashed }),
+    });
+    if (!res.ok && res.status !== 404) throw new Error(`Google Drive ${trashed ? "trash" : "restore"} failed (${res.status})`);
+  }
+  async trash(key: string): Promise<void> { return this.patchTrashed(key, true); }
+  async restore(key: string): Promise<void> { return this.patchTrashed(key, false); }
+
   async delete(key: string): Promise<void> {
     const res = await this.api(`/files/${encodeURIComponent(this.fileId(key))}?supportsAllDrives=true`, { method: "DELETE" });
     if (!res.ok && res.status !== 404) throw new Error(`Google Drive delete failed (${res.status})`);

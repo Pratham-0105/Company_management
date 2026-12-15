@@ -49,7 +49,7 @@ export interface FileItem {
   uploadedBy: UserSummary | null;
   department: string | { id: string; name: string } | null;
   project: string | { id: string; name: string } | null;
-  visibility: string; version: number; deletedAt?: string | null; createdAt: string; updatedAt?: string;
+  visibility: string; version: number; deletedAt?: string | null; purgedAt?: string | null; createdAt: string; updatedAt?: string;
   storageProvider?: string;
 }
 export interface FolderItem {

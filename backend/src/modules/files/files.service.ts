@@ -145,7 +145,7 @@ export function serializeFile(f: any) {
     folder: f.folder ? (typeof f.folder === "object" && f.folder._id ? { id: String(f.folder._id), name: f.folder.name } : { id: String(f.folder) }) : null,
     uploadedBy: f.uploadedBy ? (typeof f.uploadedBy === "object" && (f.uploadedBy._id || f.uploadedBy.fullName) ? { id: String(f.uploadedBy._id ?? f.uploadedBy), fullName: f.uploadedBy.fullName ?? f.uploadedBy.email ?? "" } : { id: String(f.uploadedBy) }) : null,
     department: f.department ?? null, project: f.project ?? null, visibility: f.visibility,
-    version: f.version, deletedAt: f.deletedAt ?? null, createdAt: f.createdAt, updatedAt: f.updatedAt,
+    version: f.version, deletedAt: f.deletedAt ?? null, purgedAt: f.purgedAt ?? null, createdAt: f.createdAt, updatedAt: f.updatedAt,
     storageProvider: f.storageProvider,
   };
 }

@@ -465,6 +465,17 @@ filesRouter.delete("/:id", asyncHandler(async (req, res) => {
   if (!permanent) {
     if (file.deletedAt) throw badRequest("File is already in trash. Use purge to delete permanently.");
     if (!(await canTrashFile(req.auth!, file))) throw forbidden("Only the uploader or users with files.delete can move this file to trash");
+    // Google Drive sync: trashing in the app also trashes the object(s) in Drive,
+    // so the file disappears from the Drive folder too (restore brings it back).
+    if (file.storageProvider === "google-drive") {
+      const storage = getStorage();
+      if (storage.trash) {
+        const versions = await FileVersion.find({ file: id }).select("storageKey").lean();
+        const keys = [...new Set([file.storageKey, ...versions.map((v: any) => v.storageKey)].filter(Boolean))];
+        try { for (const k of keys) await storage.trash(String(k)); }
+        catch (e) { throw new ApiError(503, "STORAGE_UNAVAILABLE", `Could not delete from Google Drive: ${e instanceof Error ? e.message : "unknown error"}`); }
+      }
+    }
     await FileRecord.updateOne({ _id: id }, { deletedAt: new Date(), deletedBy: req.auth!.id });
     await auditFor(req, "file.trashed", "File", id, {});
     return ok(res, { trashed: true });
@@ -499,6 +510,16 @@ filesRouter.post("/:id/restore", asyncHandler(async (req, res) => {
   const file = await FileRecord.findById(id).lean();
   if (!file) throw notFound("File not found");
   if (!(await canTrashFile(req.auth!, file))) throw forbidden();
+  if ((file as any).purgedAt) throw badRequest("This file was permanently deleted and cannot be restored");
+  if (file.storageProvider === "google-drive") {
+    const storage = getStorage();
+    if (storage.restore) {
+      const versions = await FileVersion.find({ file: id }).select("storageKey").lean();
+      const keys = [...new Set([file.storageKey, ...versions.map((v: any) => v.storageKey)].filter(Boolean))];
+      try { for (const k of keys) await storage.restore(String(k)); }
+      catch (e) { throw new ApiError(503, "STORAGE_UNAVAILABLE", `Could not restore from Google Drive: ${e instanceof Error ? e.message : "unknown error"}`); }
+    }
+  }
   await FileRecord.updateOne({ _id: id }, { deletedAt: null, deletedBy: null });
   await auditFor(req, "file.restored", "File", id, {});
   ok(res, { restored: true });

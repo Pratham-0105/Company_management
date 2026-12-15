@@ -17,6 +17,7 @@ import { User, EmployeeProfile } from "../src/models/User.js";
 import { CompanySettings } from "../src/models/System.js";
 import { LocalStorageProvider } from "../src/services/storage/local.js";
 import { initSockets } from "../src/sockets/index.js";
+import { ensureBootstrap } from "../src/lib/bootstrap.js";
 
 const TEST_URI = process.env.TEST_MONGODB_URI ?? "mongodb://localhost:27017/company-workspace-test";
 const PW = "TestPass123!";
@@ -106,6 +107,19 @@ test("unit: local storage provider put/get/delete, checksum, traversal blocked, 
     await storage.delete("files/a/hello.txt");
     assert.equal(await storage.exists("files/a/hello.txt"), false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("bootstrap (AUTO_SEED path) is idempotent and creates a loginable Super Admin", async () => {
+  const rolesBefore = await Role.countDocuments({ isSystem: true });
+  const first = await ensureBootstrap({ adminEmail: "boot@test.local", adminPassword: PW, adminName: "Boot Admin" });
+  assert.equal(first.created, true);
+  const second = await ensureBootstrap({ adminEmail: "boot@test.local", adminPassword: "DifferentPass999!", adminName: "Boot Admin" });
+  assert.equal(second.created, false);
+  assert.equal(await Role.countDocuments({ isSystem: true }), rolesBefore);
+  assert.equal(await User.countDocuments({ email: "boot@test.local" }), 1);
+  // Original password still works (re-running bootstrap must not reset it)
+  const login = await request(app).post("/api/auth/login").set(CSRF).send({ email: "boot@test.local", password: PW });
+  assert.equal(login.status, 200);
 });
 
 test("critical scenarios (sequential)", async (t) => {

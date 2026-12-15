@@ -62,5 +62,9 @@ Last updated: 2026-12-15 (Phase 0–7 core implemented and tested locally; see b
 - **Soft-delete first**; permanent purge is a privileged, confirmed action.
 - Trade-off flagged at kickoff: single-node Mongo transactions — see above.
 
+## Hosting (chosen: free PaaS)
+- Render (free Docker web service, blueprint `render.yaml`) + MongoDB Atlas M0 + Cloudflare R2. Single production image (root `Dockerfile`) serves the built SPA same-origin; `AUTO_SEED=true` runs the idempotent bootstrap (`lib/bootstrap.ts`, shared with `npm run seed`) on first boot since free PaaS has no shell. Step-by-step: `HOSTING.md`.
+- Pending user actions: push to GitHub (no credentials in the dev environment), create Atlas/R2 accounts, import the Blueprint, fill env vars. Docker/Render/R2 not yet exercised live (no accounts available here) — same caveat as the S3 adapter.
+
 ## Next recommended task
-Run the Docker stack on a Docker host + configure one real storage target (R2 free tier is enough to start), then do a backup/restore drill (mongodump + storage copy) before inviting the whole team.
+Complete the Render deploy per `HOSTING.md`, verify login + a file upload/download round-trip on R2, then do a backup/restore drill (mongodump + R2 versioning) before inviting the whole team.

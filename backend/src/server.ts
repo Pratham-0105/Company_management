@@ -3,6 +3,7 @@ import { assertSecrets, env } from "./config/env.js";
 import { connectDb, disconnectDb } from "./config/database.js";
 import { createApp } from "./app.js";
 import { initSockets } from "./sockets/index.js";
+import { bootstrapEnv, ensureBootstrap } from "./lib/bootstrap.js";
 
 async function main() {
   assertSecrets();
@@ -12,6 +13,19 @@ async function main() {
     catch (e) { lastErr = e; console.error(`[db] connection attempt ${attempt} failed, retrying…`); await new Promise((r) => setTimeout(r, 2000)); }
   }
   if (!process.env.MONGODB_URI && lastErr) console.error(lastErr);
+  if (process.env.AUTO_SEED === "true") {
+    const boot = bootstrapEnv();
+    if (!boot) {
+      console.warn("[bootstrap] AUTO_SEED=true but SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD are missing or placeholder — skipping. Set them in the host's env vars.");
+    } else {
+      try {
+        const r = await ensureBootstrap(boot);
+        console.log(`[bootstrap] Super Admin ${r.created ? "created" : "already present"}: ${r.adminEmail}`);
+      } catch (e) {
+        console.error("[bootstrap] failed (server will still start; check DB connectivity and redeploy):", e);
+      }
+    }
+  }
   const app = createApp();
   const server = createServer(app);
   initSockets(server);

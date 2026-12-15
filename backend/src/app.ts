@@ -12,6 +12,8 @@ import { PERMISSIONS as CATALOG } from "./lib/permissions.js";
 import { authenticate, csrfGuard } from "./middleware/auth.js";
 import { sanitize } from "./middleware/sanitize.js";
 import { PermissionDoc } from "./models/Role.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { getSettings, adminRouter } from "./modules/admin/admin.routes.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { communicationRouter } from "./modules/communication/communication.routes.js";
@@ -73,6 +75,20 @@ export function createApp() {
   app.use("/api/search", searchRouter);
   app.use("/api/reports", reportsRouter);
   app.use("/api/admin", adminRouter);
+
+  // Production single-service mode: the Docker image copies the built SPA into
+  // ./public and SERVE_FRONTEND=true. Same-origin serving means no CORS or
+  // VITE_API_URL juggling on PaaS hosts (Render/Fly). Disabled automatically
+  // in dev when no public/index.html exists.
+  const publicDir = process.env.PUBLIC_DIR ?? join(process.cwd(), "public");
+  const indexHtml = join(publicDir, "index.html");
+  if (process.env.SERVE_FRONTEND !== "false" && existsSync(indexHtml)) {
+    app.use(express.static(publicDir));
+    app.get("*", (req: Request, res: Response, next) => {
+      if (req.path.startsWith("/api") || req.path.startsWith("/socket.io")) return next(notFound("Route not found"));
+      res.sendFile(indexHtml);
+    });
+  }
 
   app.use("/api", (_req, _res, next) => next(notFound("Route not found")));
   app.use(errorHandler);

@@ -1,0 +1,47 @@
+# Render Blueprint — free-tier single web service (SPA + API + Socket.IO, same origin).
+# Import at https://dashboard.render.com -> New -> Blueprint, pointing at this repo.
+# Full step-by-step (Atlas + R2 + env vars): HOSTING.md
+services:
+  - type: web
+    name: company-workspace
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AUTO_SEED
+        value: "true"
+      - key: SERVE_FRONTEND
+        value: "true"
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: MONGODB_URI
+        sync: false   # MongoDB Atlas connection string (see HOSTING.md)
+      - key: SEED_ADMIN_EMAIL
+        sync: false   # e.g. you@yourcompany.com — your first Super Admin login
+      - key: SEED_ADMIN_PASSWORD
+        sync: false   # strong password; remove after first deploy (see HOSTING.md)
+      - key: SEED_ADMIN_NAME
+        value: Company Admin
+      - key: FRONTEND_URL
+        sync: false   # your service URL, e.g. https://company-workspace.onrender.com
+      - key: STORAGE_PROVIDER
+        value: s3
+      - key: S3_BUCKET
+        sync: false   # Cloudflare R2 bucket name
+      - key: S3_REGION
+        value: auto
+      - key: S3_ENDPOINT
+        sync: false   # https://<account-id>.r2.cloudflarestorage.com
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: MAX_FILE_MB
+        value: "25"

@@ -1,4 +1,7 @@
-export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "http://localhost:5050";
+// In production the backend serves this SPA same-origin (see Dockerfile), so an
+// empty base means "relative to the current origin". In dev, .env.local points at the API port.
+const configured = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "");
+export const API_BASE = configured || (import.meta.env.DEV ? "http://localhost:5050" : "");
 
 export class ApiError extends Error {
   status: number; code: string; details?: unknown;

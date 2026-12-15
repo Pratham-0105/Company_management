@@ -4,7 +4,7 @@ import { API_BASE } from "./api";
 let socket: Socket | null = null;
 export function getSocket(): Socket {
   if (!socket) {
-    socket = io(API_BASE, {
+    socket = io(API_BASE || undefined, {
       withCredentials: true,
       transports: ["websocket", "polling"],
       autoConnect: false,

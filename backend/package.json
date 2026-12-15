@@ -11,6 +11,7 @@
     "seed": "tsx src/scripts/seed.ts",
     "migrate-storage": "tsx src/scripts/migrate-storage.ts",
     "test-email": "tsx src/scripts/send-test-email.ts",
+    "google-drive-auth": "tsx src/scripts/google-drive-auth.ts",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {

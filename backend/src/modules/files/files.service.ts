@@ -1,4 +1,7 @@
-import { FilePermission, FileRecord, Folder } from "../../models/Storage.js";
+import { FilePermission, FileRecord, FileVersion, Folder } from "../../models/Storage.js";
+import { AuditLog } from "../../models/System.js";
+import { env } from "../../config/env.js";
+import { getStorage } from "../../services/storage/index.js";
 import { isAdminLike, isSuperAdmin, type AuthUserContext } from "../../lib/permissions.js";
 import { isDepartmentHead, isProjectMember } from "../../lib/access.js";
 
@@ -98,6 +101,42 @@ export async function ensureDefaultFolders(createdBy: string) {
   await make("Projects", String(root._id), "company");
   for (const n of ["Shared Resources", "Templates", "Meeting Documents", "Archive"]) await make(n, String(root._id), "company");
   return root;
+}
+
+/**
+ * Google Drive retention sweep: Drive-backed files older than the configured
+ * retention window (GOOGLE_DRIVE_RETENTION_DAYS, default 60) have their bytes
+ * deleted from Drive. Active files are soft-deleted in the app (record kept
+ * for audit); already-trashed files just get purgedAt stamped. Runs daily
+ * from the server (when STORAGE_PROVIDER=google-drive) and on demand via
+ * POST /api/storage/retention/run (storage.manage).
+ */
+export async function runDriveRetentionSweep(days: number = env.googleDrive.retentionDays): Promise<{ deleted: number; purged: number; retentionDays: number }> {
+  if (!days || days <= 0) return { deleted: 0, purged: 0, retentionDays: days };
+  const cutoff = new Date(Date.now() - days * 86400_000);
+  const storage = getStorage();
+  const deleteObjectsFor = async (file: any) => {
+    const versions = await FileVersion.find({ file: file._id }).select("storageKey").lean();
+    const keys = [...new Set([file.storageKey, ...versions.map((v: any) => v.storageKey)].filter(Boolean))];
+    for (const k of keys) await storage.delete(String(k)).catch((e) => console.error(`[retention] delete failed for ${file.name}:`, e instanceof Error ? e.message : e));
+  };
+  let deleted = 0;
+  const active = await FileRecord.find({ storageProvider: "google-drive", deletedAt: null, createdAt: { $lt: cutoff } }).lean();
+  for (const f of active) {
+    await deleteObjectsFor(f);
+    await FileRecord.updateOne({ _id: f._id }, { deletedAt: new Date(), purgedAt: new Date() });
+    await AuditLog.create({ actor: undefined, actorEmail: "system", action: "file.auto_deleted_retention", entityType: "File", entityId: String(f._id), metadata: { name: f.name, retentionDays: days, ageDays: Math.floor((Date.now() - new Date(f.createdAt).getTime()) / 86400_000) } }).catch(() => undefined);
+    deleted++;
+  }
+  let purged = 0;
+  const trashed = await FileRecord.find({ storageProvider: "google-drive", deletedAt: { $ne: null }, purgedAt: null, createdAt: { $lt: cutoff } }).lean();
+  for (const f of trashed) {
+    await deleteObjectsFor(f);
+    await FileRecord.updateOne({ _id: f._id }, { purgedAt: new Date() });
+    purged++;
+  }
+  if (deleted || purged) console.log(`[retention] swept google-drive files: ${deleted} auto-deleted, ${purged} purged (>${days}d)`);
+  return { deleted, purged, retentionDays: days };
 }
 
 export function serializeFile(f: any) {

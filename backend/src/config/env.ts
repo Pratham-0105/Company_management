@@ -47,6 +47,13 @@ export const env = {
     accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "",
     secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "",
   },
+  googleDrive: {
+    clientId: process.env.GOOGLE_DRIVE_CLIENT_ID ?? "",
+    clientSecret: process.env.GOOGLE_DRIVE_CLIENT_SECRET ?? "",
+    refreshToken: process.env.GOOGLE_DRIVE_REFRESH_TOKEN ?? "",
+    folderId: process.env.GOOGLE_DRIVE_FOLDER_ID ?? "",
+    retentionDays: num(process.env.GOOGLE_DRIVE_RETENTION_DAYS, 60), // 0 = never auto-delete
+  },
   nextcloud: {
     baseUrl: process.env.NEXTCLOUD_BASE_URL ?? "",
     username: process.env.NEXTCLOUD_USERNAME ?? "",

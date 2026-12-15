@@ -593,6 +593,12 @@ storageRouter.get("/dashboard", requirePermission("storage.view", "files.view"),
     uploadMaxMb: settings?.uploadMaxMb ?? env.maxFileMb,
   });
 }));
+storageRouter.post("/retention/run", requirePermission("storage.manage"), asyncHandler(async (req, res) => {
+  const { runDriveRetentionSweep } = await import("./files.service.js");
+  const result = await runDriveRetentionSweep();
+  await auditFor(req, "storage.retention_sweep", "File", "", result as unknown as Record<string, unknown>);
+  ok(res, result);
+}));
 storageRouter.get("/health", requirePermission("storage.manage"), asyncHandler(async (_req, res) => {
   const s = getStorage();
   ok(res, { provider: s.name, ...(await s.health()), usage: await s.usage() });

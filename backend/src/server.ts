@@ -35,6 +35,15 @@ async function main() {
   const app = createApp();
   const server = createServer(app);
   initSockets(server);
+  // Google Drive retention: auto-delete Drive-backed files past the retention
+  // window (default 60 days, GOOGLE_DRIVE_RETENTION_DAYS=0 disables).
+  if (env.storageProvider === "google-drive" && env.googleDrive.retentionDays > 0) {
+    const { runDriveRetentionSweep } = await import("./modules/files/files.service.js");
+    const sweep = () => void runDriveRetentionSweep().catch((e) => console.error("[retention] sweep failed:", e));
+    setTimeout(sweep, 60_000).unref?.();
+    setInterval(sweep, 24 * 3600_000).unref?.();
+    console.log(`[retention] google-drive retention sweep enabled (${env.googleDrive.retentionDays}d)`);
+  }
   server.listen(env.port, () => {
     console.log(`[server] listening on http://localhost:${env.port} (storage: ${env.storageProvider})`);
     console.log(`[server] API docs: http://localhost:${env.port}/api/docs`);

@@ -31,6 +31,7 @@ const fileSchema = new Schema({
   version: { type: Number, default: 1 },
   deletedAt: { type: Date, default: null, index: true },
   deletedBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
+  purgedAt: { type: Date, default: null }, // set when bytes were removed by retention sweep (record kept for audit)
   createdAt: { type: Date, default: Date.now, index: true },
   updatedAt: { type: Date, default: Date.now },
 });

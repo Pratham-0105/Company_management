@@ -20,6 +20,9 @@ import { initSockets } from "../src/sockets/index.js";
 import { ensureBootstrap } from "../src/lib/bootstrap.js";
 import { env } from "../src/config/env.js";
 import { sendMail } from "../src/lib/mail.js";
+import { GoogleDriveStorageProvider } from "../src/services/storage/google-drive.js";
+import { FileRecord } from "../src/models/Storage.js";
+import { runDriveRetentionSweep } from "../src/modules/files/files.service.js";
 
 const TEST_URI = process.env.TEST_MONGODB_URI ?? "mongodb://localhost:27017/company-workspace-test";
 const PW = "TestPass123!";
@@ -155,6 +158,83 @@ test("brevo api provider: sendMail posts to api.brevo.com with api-key header (m
     (env as any).brevoApiKey = origKey;
     env.smtp.from = origFrom;
   }
+});
+
+test("google drive provider: token+folder+multipart upload, get, exists, delete, usage (mocked fetch)", async () => {
+  const origFetch = globalThis.fetch;
+  const saved = { ...env.googleDrive };
+  let uploadBody = "";
+  let deletedPath = "";
+  (globalThis as any).fetch = async (url: string, init: any = {}) => {
+    const u = String(url);
+    if (u.includes("oauth2.googleapis.com/token")) {
+      return new Response(JSON.stringify({ access_token: "tok-1", expires_in: 3600 }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (u.includes("/upload/drive/v3/files")) {
+      uploadBody = Buffer.from(init.body).toString("utf8");
+      return new Response(JSON.stringify({ id: "file123" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (u.includes("/drive/v3/files") && u.includes("q=")) {
+      return new Response(JSON.stringify({ files: [{ id: "folder-1" }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (u.includes("/drive/v3/about")) {
+      return new Response(JSON.stringify({ storageUse: "12345", storageQuota: { limit: "15000000000", usage: "12345" } }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (u.includes("/drive/v3/files/") && (init.method ?? "GET") === "DELETE") {
+      deletedPath = u;
+      return new Response(null, { status: 204 });
+    }
+    if (u.includes("alt=media")) return new Response(Buffer.from("hello-drive"), { status: 200 });
+    if (u.includes("/drive/v3/files/")) {
+      return new Response(JSON.stringify({ id: "file123" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response("unexpected url " + u, { status: 500 });
+  };
+  try {
+    (env.googleDrive as any).clientId = "cid";
+    (env.googleDrive as any).clientSecret = "csecret";
+    (env.googleDrive as any).refreshToken = "rtok";
+    (env.googleDrive as any).folderId = "";
+    const drive = new GoogleDriveStorageProvider();
+    const put = await drive.put("files/uuid-123/report.pdf", Buffer.from("PDFDATA"), "application/pdf");
+    assert.equal(put.key, "drive:file123");
+    assert.equal(put.size, 7);
+    assert.ok(uploadBody.includes("report.pdf"), "multipart body includes filename");
+    assert.ok(uploadBody.includes("folder-1"), "multipart metadata parents the app folder");
+    assert.equal((await drive.get("drive:file123")).toString(), "hello-drive");
+    assert.equal(await drive.exists("drive:file123"), true);
+    await drive.delete("drive:file123");
+    assert.ok(deletedPath.includes("file123"));
+    const usage = await drive.usage();
+    assert.equal(usage.usedBytes, 12345);
+    assert.equal(usage.quotaBytes, 15000000000);
+    assert.equal(usage.available, true);
+    assert.equal((await drive.health()).ok, true);
+  } finally {
+    globalThis.fetch = origFetch;
+    Object.assign(env.googleDrive, saved);
+  }
+});
+
+test("google drive retention sweep deletes drive files older than the window, keeps recent ones", async () => {
+  const old = await FileRecord.create({
+    name: "old-drive.txt", originalName: "old-drive.txt", mimeType: "text/plain", size: 5,
+    storageProvider: "google-drive", storageKey: "drive:old-1", uploadedBy: S.users.admin, visibility: "company",
+  });
+  await FileRecord.updateOne({ _id: old._id }, { $set: { createdAt: new Date(Date.now() - 61 * 86400_000) } });
+  const fresh = await FileRecord.create({
+    name: "fresh-drive.txt", originalName: "fresh-drive.txt", mimeType: "text/plain", size: 5,
+    storageProvider: "google-drive", storageKey: "drive:fresh-1", uploadedBy: S.users.admin, visibility: "company",
+  });
+  const result = await runDriveRetentionSweep(60);
+  assert.ok(result.deleted >= 1);
+  const oldAfter = await FileRecord.findById(old._id).lean();
+  assert.ok(oldAfter?.deletedAt, "old drive file soft-deleted by sweep");
+  assert.ok(oldAfter?.purgedAt, "old drive file bytes purged");
+  const freshAfter = await FileRecord.findById(fresh._id).lean();
+  assert.equal(freshAfter?.deletedAt ?? null, null, "fresh drive file untouched");
+  await FileRecord.deleteOne({ _id: fresh._id });
+  await FileRecord.deleteOne({ _id: old._id });
 });
 
 test("critical scenarios (sequential)", async (t) => {

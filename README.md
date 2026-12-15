@@ -11,7 +11,7 @@ A secure, internal company workspace for a small startup (10–30 people at firs
 - **Dashboard** — personal task stats, deadlines, conversations, files, notifications and activity; company overview for admins.
 - **Communication** — DMs, group chats and channels (public/private/department/project/announcement) over REST + Socket.IO with typing indicators, read receipts, reactions, pins, replies, edits (windowed), attachments from company storage, presence and per-conversation search.
 - **Tasks & projects** — list/Kanban/calendar views, checklist, subtasks, dependencies, recurrence, comments with mentions, activity history, bulk updates; projects with owner/manager/members/viewers and milestones.
-- **Company files (central storage)** — folders, upload/download/preview, sharing (user/department/project/company, expiring), versions with restore, trash/restore/purge, storage dashboard with quotas. Storage behind a provider interface: **Local**, **S3-compatible (AWS S3 / Cloudflare R2)**, **Nextcloud WebDAV**.
+- **Company files (central storage)** — folders, upload/download/preview, sharing (user/department/project/company, expiring), versions with restore, trash/restore/purge, storage dashboard with quotas. Storage behind a provider interface: **Local**, **S3-compatible (AWS S3 / Cloudflare R2)**, **Nextcloud WebDAV**, **Google Drive** (dedicated company account, with optional 60-day auto-delete retention).
 - **Knowledge base & announcements**, **notification center** (real-time), **permission-filtered global search**, **reports** (tasks/projects/employees/storage), **admin panel** (employees, departments/teams/designations, roles & permission editor, audit logs, storage, settings, integrations), **audit logging**.
 
 ## Tech stack

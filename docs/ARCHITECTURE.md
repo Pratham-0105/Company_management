@@ -71,6 +71,7 @@ interface StorageProvider {
 - **LocalStorageProvider** — files under `STORAGE_LOCAL_PATH`, path-traversal-safe, checksummed naming (`files/<uuid>/<name>`). `signedUrl → null`; the backend streams bytes after authorization checks.
 - **S3StorageProvider** — AWS SDK v3; works for S3 and Cloudflare R2 (`S3_ENDPOINT`). Returns short-lived (300 s) signed GET URLs from `/api/files/:id/download-url`.
 - **NextcloudStorageProvider** — WebDAV (`PUT/GET/DELETE/MKCOL`) against a Nextcloud app-password; streamed through the backend.
+- **GoogleDriveStorageProvider** — Drive API v3 with OAuth2 refresh-token auth against a *dedicated company* Google account (setup: `npm run google-drive-auth`). Files land in one app folder; app folders/permissions stay in MongoDB metadata. **Retention:** Drive-backed files older than `GOOGLE_DRIVE_RETENTION_DAYS` (default 60) are auto-deleted from Drive by a daily sweep (`runDriveRetentionSweep`, also `POST /api/storage/retention/run` for admins) and soft-deleted in the app with an audit record.
 
 MongoDB stores only metadata + permissions (`files`, `fileVersions`, `folders`, `filePermissions`). A file's `uploadedBy` is provenance, **not ownership**: deactivating an employee never deletes or transfers their uploaded company files away (Scenario D in tests).
 

@@ -7,6 +7,7 @@ import { getStorage } from "../services/storage/index.js";
 import { LocalStorageProvider } from "../services/storage/local.js";
 import { S3StorageProvider } from "../services/storage/s3.js";
 import { NextcloudStorageProvider } from "../services/storage/nextcloud.js";
+import { GoogleDriveStorageProvider } from "../services/storage/google-drive.js";
 import type { StorageProvider } from "../services/storage/storage.js";
 
 /**
@@ -24,10 +25,11 @@ import type { StorageProvider } from "../services/storage/storage.js";
  */
 function targetProvider(): StorageProvider {
   const t = (process.env.TARGET_STORAGE_PROVIDER ?? "").toLowerCase();
+  if (t === "google-drive" || t === "gdrive") return new GoogleDriveStorageProvider();
   if (t === "s3" || t === "r2") return new S3StorageProvider();
   if (t === "nextcloud") return new NextcloudStorageProvider();
   if (t === "local") return new LocalStorageProvider(process.env.TARGET_STORAGE_LOCAL_PATH ?? env.storageLocalPath);
-  console.error("Set TARGET_STORAGE_PROVIDER=s3|nextcloud|local (with that provider's env vars configured).");
+  console.error("Set TARGET_STORAGE_PROVIDER=google-drive|s3|nextcloud|local (with that provider's env vars configured).");
   process.exit(1);
 }
 

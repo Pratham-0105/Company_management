@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "tsx src/scripts/seed.ts",
     "migrate-storage": "tsx src/scripts/migrate-storage.ts",
+    "test-email": "tsx src/scripts/send-test-email.ts",
     "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {

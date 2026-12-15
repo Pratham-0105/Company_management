@@ -395,6 +395,21 @@ test("critical scenarios (sequential)", async (t) => {
     } finally { engSock.disconnect(); headSock.disconnect(); }
   });
 
+  await t.test("chat attachments: private doc attached in DM is auto-shared to the participant only", async () => {
+    const up = await engAgent.post("/api/files/upload").set(CSRF).attach("file", Buffer.from("chat-doc-content"), "chat-doc.txt").field("visibility", "private");
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    const fid = up.body.data.file.id;
+    // Before sharing: head has no access to eng's private file
+    assert.equal((await headAgent.get(`/api/files/${fid}/download`)).status, 403);
+    const msg = await engAgent.post(`/api/conversations/${S.dmId}/messages`).set(CSRF).send({ body: "doc attached", attachmentIds: [fid] });
+    assert.equal(msg.status, 201, JSON.stringify(msg.body));
+    // After attaching in the DM, head (participant) can download; sales (non-participant) still cannot
+    const dl = await headAgent.get(`/api/files/${fid}/download`);
+    assert.equal(dl.status, 200);
+    assert.equal(dl.text, "chat-doc-content");
+    assert.equal((await salesAgent.get(`/api/files/${fid}/download`)).status, 403);
+  });
+
   await t.test("channels: private channel hidden from non-members", async () => {
     const ch = await superAgent.post("/api/channels").set(CSRF).send({ name: "eng-only", type: "private", memberIds: [S.users.eng] });
     assert.equal(ch.status, 201, JSON.stringify(ch.body));

@@ -1,5 +1,6 @@
 import { Channel, ChannelMember, Conversation, ConversationMember, Message } from "../../models/Communication.js";
-import { FileRecord } from "../../models/Storage.js";
+import { FilePermission, FileRecord } from "../../models/Storage.js";
+import { loadAuthContext } from "../../lib/context.js";
 import { forbidden, notFound } from "../../lib/errors.js";
 import { notifyMany } from "../../lib/notify.js";
 import { emitToRoom, getIo } from "../../lib/realtime.js";
@@ -103,6 +104,35 @@ export async function sendMessageCore(input: SendInput) {
     if (!f || f.deletedAt) throw notFound("Attachment not found");
     if (!(await canAccessFile(ctx, f, "view"))) throw forbidden("No access to attached file");
     validAttachments.push(String(f._id));
+  }
+
+  // Sharing from chat: attaching a document shares it with the other participants
+  // (download grant) so recipients can open it even when the file is private to the sender.
+  if (validAttachments.length) {
+    try {
+      const recipientIds: string[] = input.conversationId
+        ? (await ConversationMember.find({ conversation: input.conversationId, user: { $ne: ctx.id } }).select("user").lean()).map((m) => String(m.user))
+        : input.channelId
+          ? (await ChannelMember.find({ channel: input.channelId, user: { $ne: ctx.id } }).select("user").lean()).map((m) => String(m.user))
+          : [];
+      for (const fid of validAttachments) {
+        const f = await FileRecord.findById(fid).lean();
+        if (!f) continue;
+        for (const uid of recipientIds) {
+          const rctx = await loadAuthContext(uid);
+          if (!rctx) continue;
+          if (await canAccessFile(rctx, f, "download")) continue;
+          const existingGrant = await FilePermission.findOne({
+            targetType: "file", target: fid, granteeType: "user", grantee: uid,
+            access: { $in: ["download", "edit", "delete"] },
+            $and: [{ $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] }],
+          }).lean();
+          if (!existingGrant) {
+            await FilePermission.create({ targetType: "file", target: fid, granteeType: "user", grantee: uid, access: "download", grantedBy: ctx.id });
+          }
+        }
+      }
+    } catch (e) { console.error("[share] chat attachment grants failed:", e); }
   }
 
   const msg = await Message.create({

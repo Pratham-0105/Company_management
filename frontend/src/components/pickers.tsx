@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, FileText, Paperclip, Search, X } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronDown, FileText, Paperclip, Search, Upload, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useEmployees } from "../lib/hooks";
 import type { EmployeeItem, FileItem, UserSummary } from "../lib/types";
-import { cn, fileSize } from "../lib/utils";
-import { Avatar, Button, Modal, Spinner } from "./ui";
+import { cn, errMessage, fileSize } from "../lib/utils";
+import { Avatar, Button, Modal, Spinner, toast } from "./ui";
 
 const empLabel = (e: EmployeeItem) => e.fullName || e.email;
 
@@ -119,25 +119,63 @@ export function summaryLabel(u: UserSummary | null | undefined): string {
   return u?.fullName || u?.email || "Unknown";
 }
 
-/** Modal to attach existing company files (by search). */
+/** Modal to attach documents in chat: upload new files from this device (saved to company storage)
+ *  or pick existing system files — recipients you send to are auto-granted download access by the backend. */
 export function FileAttachPicker({ open, onClose, selected, onToggle }: {
   open: boolean; onClose: () => void; selected: string[]; onToggle: (id: string) => void;
 }) {
   const [q, setQ] = useState("");
+  const [extraFiles, setExtraFiles] = useState<FileItem[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
   const files = useQuery({
     queryKey: ["attachable-files", q],
     queryFn: () => api.get<FileItem[]>(`/api/files?limit=50${q ? `&search=${encodeURIComponent(q)}` : ""}`),
     enabled: open,
   });
+  const uploadFromDevice = async (list: FileList | null) => {
+    if (!list?.length) return;
+    setUploading(true);
+    let okCount = 0;
+    for (const file of [...list]) {
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        form.append("visibility", "private"); // chat participants get a download grant on send
+        const res = await api.postForm<{ file: FileItem }>("/api/files/upload", form);
+        setExtraFiles((prev) => [res.file, ...prev.filter((x) => x.id !== res.file.id)]);
+        if (!selected.includes(res.file.id)) onToggle(res.file.id);
+        okCount++;
+      } catch (e) {
+        toast(`"${file.name}": ${errMessage(e)}`, "error");
+      }
+    }
+    setUploading(false);
+    if (okCount) toast(okCount === 1 ? "Document uploaded to system storage and attached." : `${okCount} documents uploaded and attached.`);
+    queryClient.invalidateQueries({ queryKey: ["attachable-files"] });
+    queryClient.invalidateQueries({ queryKey: ["files"] });
+  };
+  const displayFiles = [...extraFiles, ...(files.data ?? [])].filter((f, i, arr) => arr.findIndex((x) => x.id === f.id) === i);
   return (
-    <Modal open={open} onClose={onClose} title="Attach company files">
+    <Modal open={open} onClose={onClose} title="Attach documents">
+      <div className="mb-4 rounded-xl border-2 border-dashed border-ink-200 px-4 py-4 text-center">
+        <Upload className="mx-auto h-6 w-6 text-ink-400" />
+        <p className="mt-1.5 text-sm font-medium text-ink-800">Upload from your device</p>
+        <p className="text-xs text-ink-400">Saved to company storage (Files) and shared with the chat participants when you send.</p>
+        <Button variant="secondary" size="sm" className="mt-2.5" loading={uploading} onClick={() => fileInputRef.current?.click()}>
+          <Upload className="h-4 w-4" />{uploading ? "Uploading…" : "Browse files"}
+        </Button>
+        <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(e) => { void uploadFromDevice(e.target.files); e.target.value = ""; }} />
+      </div>
+      <p className="mb-2 text-[13px] font-medium text-ink-700">…or pick an existing system file</p>
       <div className="relative mb-3">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search files you can access…" className="input pl-9" autoFocus />
       </div>
       <div className="max-h-72 space-y-1 overflow-y-auto">
         {files.isLoading && <div className="flex justify-center py-6"><Spinner /></div>}
-        {(files.data ?? []).map((f) => (
+        {displayFiles.map((f) => (
           <button key={f.id} onClick={() => onToggle(f.id)} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-ink-50", selected.includes(f.id) && "bg-brand-50")}>
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-ink-100 text-ink-500"><FileText className="h-4 w-4" /></span>
             <span className="min-w-0 flex-1">
@@ -147,7 +185,7 @@ export function FileAttachPicker({ open, onClose, selected, onToggle }: {
             {selected.includes(f.id) && <Check className="h-4 w-4 text-brand-600" />}
           </button>
         ))}
-        {!files.isLoading && (files.data ?? []).length === 0 && <p className="py-8 text-center text-sm text-ink-400">No accessible files found. Upload files first from the Files page.</p>}
+        {!files.isLoading && displayFiles.length === 0 && <p className="py-8 text-center text-sm text-ink-400">No system files found. Upload a document above or from the Files page.</p>}
       </div>
       <div className="mt-4 flex justify-end">
         <Button onClick={onClose}>Done{selected.length ? ` (${selected.length} selected)` : ""}</Button>

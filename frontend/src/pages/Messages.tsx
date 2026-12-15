@@ -517,7 +517,7 @@ function ChatWindow({ selection, conversation, channel, onBack }: {
           </div>
         )}
         <div className="flex items-end gap-1.5">
-          <button type="button" className="rounded-lg p-2 text-ink-500 hover:bg-ink-100" title="Attach company file" onClick={() => setAttachOpen(true)}><Paperclip className="h-5 w-5" /></button>
+          <button type="button" className="rounded-lg p-2 text-ink-500 hover:bg-ink-100" title="Attach document (upload or pick from system files)" onClick={() => setAttachOpen(true)}><Paperclip className="h-5 w-5" /></button>
           <Textarea
             value={body}
             onChange={(e) => onBodyChange(e.target.value)}

@@ -15,7 +15,7 @@ import { markChannelRead, markConversationRead, markMessagesDelivered, requireCh
 import { EmployeeProfile } from "../../models/User.js";
 import { FileRecord, FileVersion } from "../../models/Storage.js";
 import { getStorage } from "../../services/storage/index.js";
-import { upload as chatUploadMiddleware, checkUpload, companyMaxMb, quotaCheck, sanitizeName } from "../files/files.routes.js";
+import { upload as chatUploadMiddleware, checkUpload, companyMaxMb, countPdfPages, quotaCheck, sanitizeName } from "../files/files.routes.js";
 import { serializeFile } from "../files/files.service.js";
 
 const seg = (s: string) => s.replace(/[/\\]/g, "-").replace(/\s+/g, " ").trim().slice(0, 80) || "unknown";
@@ -67,6 +67,7 @@ async function uploadChatDocument(req: Request, kind: "conversation" | "channel"
   const file = await FileRecord.create({
     name, originalName: req.file.originalname, mimeType: req.file.mimetype || "application/octet-stream",
     size: req.file.size, checksum: stored.checksum, storageProvider: getStorage().name, storageKey: stored.key,
+    pdfPages: countPdfPages(req.file.buffer, req.file.mimetype || "", req.file.originalname),
     uploadedBy: ctx.id, department: senderDepartment ?? undefined, visibility: "private", version: 1,
   });
   await FileVersion.create({ file: file._id, version: 1, storageProvider: getStorage().name, storageKey: stored.key, size: file.size, mimeType: file.mimeType, checksum: stored.checksum, uploadedBy: ctx.id, note: "Uploaded from chat" });

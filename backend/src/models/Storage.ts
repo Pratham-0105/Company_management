@@ -23,6 +23,7 @@ const fileSchema = new Schema({
   checksum: { type: String, default: "" },
   storageProvider: { type: String, required: true },
   storageKey: { type: String, required: true },
+  pdfPages: { type: Number, default: 0 },
   folder: { type: Schema.Types.ObjectId, ref: "Folder", default: null, index: true },
   uploadedBy: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
   department: { type: Schema.Types.ObjectId, ref: "Department", default: null, index: true },

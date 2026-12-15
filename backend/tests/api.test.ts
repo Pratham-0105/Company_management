@@ -449,6 +449,10 @@ test("critical scenarios (sequential)", async (t) => {
   });
 
   await t.test("files: versions preserved + restore, trash/restore/purge, executable blocked, unauthenticated download denied (Scenario G local mode)", async () => {
+    const pdfUp = await engAgent.post("/api/files/upload").set(CSRF)
+      .attach("file", Buffer.from("%PDF-1.4 obj /Type /Page obj /Type /Page obj /Type /Pages %%EOF"), "two.pdf").field("visibility", "company");
+    assert.equal(pdfUp.status, 201);
+    assert.equal(pdfUp.body.data.file.pdfPages, 2);
     const up = await engAgent.post("/api/files/upload").set(CSRF).attach("file", Buffer.from("version-one"), "doc.txt").field("visibility", "company");
     assert.equal(up.status, 201);
     const fid = up.body.data.file.id;

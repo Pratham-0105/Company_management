@@ -27,6 +27,14 @@ export const upload = multer({
   limits: { fileSize: Math.max(env.maxFileMb, 100) * 1024 * 1024 }, // hard cap; per-company limit enforced in handler
 });
 
+/** Approximate PDF page count (counts /Type /Page objects; exact for typical producer layouts). */
+export function countPdfPages(buf: Buffer, mimeType: string, name: string): number {
+  if (!mimeType.includes("pdf") && !name.toLowerCase().endsWith(".pdf")) return 0;
+  const text = buf.toString("latin1");
+  const matches = text.match(/\/Type\s*\/Page(?![A-Za-z])/g);
+  return matches ? Math.min(matches.length, 10000) : 0;
+}
+
 export function sanitizeName(name: string) {
   return name.replace(/[/\\]/g, "_").replace(/\0/g, "").trim().slice(0, 255) || "unnamed";
 }
@@ -320,6 +328,7 @@ filesRouter.post("/upload", requirePermission("files.upload"), upload.single("fi
   const file = await FileRecord.create({
     name, originalName: req.file.originalname, mimeType: req.file.mimetype || "application/octet-stream",
     size: req.file.size, checksum: stored.checksum, storageProvider: getStorage().name, storageKey: stored.key,
+    pdfPages: countPdfPages(req.file.buffer, req.file.mimetype || "", req.file.originalname),
     folder: folder?._id ?? undefined, uploadedBy: req.auth!.id,
     department: departmentId ?? undefined, project: projectId ?? undefined, visibility, version: 1,
   });
@@ -393,7 +402,7 @@ filesRouter.post("/:id/versions", requirePermission("files.upload"), upload.sing
   catch (e) { throw new ApiError(503, "STORAGE_UNAVAILABLE", `Storage provider unavailable: ${e instanceof Error ? e.message : "unknown"}`); }
   const version = file.version + 1;
   await FileVersion.create({ file: file._id, version, storageProvider: getStorage().name, storageKey: stored.key, size: req.file.size, mimeType: req.file.mimetype || file.mimeType, checksum: stored.checksum, uploadedBy: req.auth!.id, note: String(req.body.note ?? "") });
-  await FileRecord.updateOne({ _id: id }, { version, storageKey: stored.key, size: req.file.size, checksum: stored.checksum, mimeType: req.file.mimetype || file.mimeType, name, updatedAt: new Date() });
+  await FileRecord.updateOne({ _id: id }, { version, storageKey: stored.key, size: req.file.size, checksum: stored.checksum, mimeType: req.file.mimetype || file.mimeType, name, pdfPages: countPdfPages(req.file.buffer, req.file.mimetype || file.mimeType, name), updatedAt: new Date() });
   await auditFor(req, "file.version_uploaded", "File", id, { version });
   ok(res, { file: serializeFile(await populateFile(await FileRecord.findById(id).lean())), version }, 201);
 }));
@@ -449,7 +458,7 @@ filesRouter.post("/:id/copy", requirePermission("files.view"), asyncHandler(asyn
   const copied = await getStorage().put(key, buf, file.mimeType);
   const copy = await FileRecord.create({
     name: file.name, originalName: file.originalName, mimeType: file.mimeType, size: file.size, checksum: file.checksum,
-    storageProvider: getStorage().name, storageKey: copied.key, folder: folder?._id ?? file.folder, uploadedBy: req.auth!.id,
+    storageProvider: getStorage().name, storageKey: copied.key, pdfPages: file.pdfPages ?? 0, folder: folder?._id ?? file.folder, uploadedBy: req.auth!.id,
     department: file.department, project: file.project, visibility: file.visibility, version: 1,
   });
   await FileVersion.create({ file: copy._id, version: 1, storageProvider: getStorage().name, storageKey: copied.key, size: file.size, mimeType: file.mimeType, checksum: file.checksum, uploadedBy: req.auth!.id, note: `Copied from ${String(file._id)}` });

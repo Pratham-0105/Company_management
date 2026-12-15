@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCheck, Hash, Lock, Paperclip, Pencil, Pin, Plus, Reply, Search, SendHorizonal, Settings2, Smile, Trash2, UserPlus, X } from "lucide-react";
+import { Check, CheckCheck, Download, FileArchive, FileImage, FileSpreadsheet, FileText, Hash, Lock, Paperclip, Pencil, Pin, Plus, Reply, Search, SendHorizonal, Settings2, Smile, Trash2, UserPlus, X } from "lucide-react";
 import { api, downloadFileObjectUrl, triggerDownload } from "../lib/api";
 import { getSocket } from "../lib/socket";
 import { useDepartments } from "../lib/hooks";
@@ -561,6 +561,128 @@ function AttachmentChip({ fileId, onRemove }: { fileId: string; onRemove?: () =>
   );
 }
 
+/** Rich chat attachment: inline image, PDF card with first-page preview strip, or document card — click to open. */
+function MessageAttachment({ fileId }: { fileId: string }) {
+  const q = useQuery({ queryKey: ["file", fileId], queryFn: () => api.get<{ file: FileItem }>(`/api/files/${fileId}`), staleTime: 60_000 });
+  const f = q.data?.file;
+  const isImage = !!f?.mimeType.startsWith("image/");
+  const isPdf = !!f && (f.mimeType.includes("pdf") || f.name.toLowerCase().endsWith(".pdf"));
+  const isText = !!f && (f.mimeType.startsWith("text/") || f.mimeType.includes("json") || f.mimeType.includes("xml"));
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  useEffect(() => {
+    if (!isImage && !isPdf) return;
+    let alive = true;
+    let created: string | null = null;
+    downloadFileObjectUrl(fileId, true).then((u) => { created = u; if (alive) setPreviewUrl(u); }).catch(() => undefined);
+    return () => { alive = false; if (created) URL.revokeObjectURL(created); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileId, isImage, isPdf]);
+
+  const download = async () => {
+    try { const url = await downloadFileObjectUrl(fileId); triggerDownload(url, f?.name ?? "file"); }
+    catch (e) { toast(errMessage(e), "error"); }
+  };
+  const open = () => {
+    if (isImage || isPdf || isText) setViewerOpen(true);
+    else void download();
+  };
+
+  if (q.isLoading) return <div className="skeleton h-24 w-[280px] max-w-full rounded-[20px]" />;
+  if (!f) {
+    return (
+      <button onClick={() => void download()} className="inline-flex items-center gap-1.5 rounded-full bg-ink-100 py-1 pl-2.5 pr-2.5 text-xs font-medium text-ink-700">
+        <FileText className="h-3.5 w-3.5" /> Attachment
+      </button>
+    );
+  }
+
+  if (isImage) {
+    return (
+      <>
+        <button onClick={() => setViewerOpen(true)} className="block w-[280px] max-w-full overflow-hidden rounded-[20px] border border-ink-100 bg-ink-100 text-left" title="Open image">
+          {previewUrl
+            ? <img src={previewUrl} alt={f.name} className="max-h-72 w-full object-cover" />
+            : <span className="flex h-40 items-center justify-center text-ink-400"><FileImage className="h-8 w-8" /></span>}
+        </button>
+        {viewerOpen && previewUrl && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-ink-950/90 p-4" onClick={() => setViewerOpen(false)} role="dialog" aria-label={f.name}>
+            <img src={previewUrl} alt={f.name} className="max-h-[92vh] max-w-full rounded-xl object-contain" />
+            <button className="absolute right-4 top-4 rounded-full bg-white/10 p-2 text-white hover:bg-white/20" onClick={() => setViewerOpen(false)} aria-label="Close"><X className="h-5 w-5" /></button>
+            <span className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-xs text-white">{f.name}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
+  const ext = (f.name.split(".").pop() ?? "").toUpperCase();
+  const meta = isPdf
+    ? `${f.pdfPages ? `${f.pdfPages} page${f.pdfPages === 1 ? "" : "s"} • ` : ""}${fileSize(f.size)} • pdf`
+    : `${fileSize(f.size)}${ext ? ` • ${ext}` : ""}`;
+  const DocIcon = f.mimeType.includes("spreadsheet") || /\.(xlsx|csv)$/i.test(f.name) ? FileSpreadsheet
+    : /\.(zip|rar|7z|tar|gz)$/i.test(f.name) ? FileArchive
+    : FileText;
+  const iconColor = f.mimeType.includes("spreadsheet") || /\.(xlsx|csv)$/i.test(f.name) ? "text-emerald-600 bg-emerald-50"
+    : /\.(zip|rar|7z|tar|gz)$/i.test(f.name) ? "text-amber-600 bg-amber-50"
+    : f.mimeType.includes("presentation") || /\.(pptx?|odp)$/i.test(f.name) ? "text-orange-600 bg-orange-50"
+    : "text-sky-600 bg-sky-50";
+  return (
+    <div className="w-[280px] max-w-full overflow-hidden rounded-[20px] border border-ink-100 bg-white text-ink-900 shadow-sm">
+      {isPdf && (
+        <button onClick={() => setViewerOpen(true)} className="relative block h-32 w-full overflow-hidden bg-ink-50" title="Preview PDF">
+          {previewUrl
+            ? <iframe src={previewUrl} title={f.name} className="pointer-events-none h-full w-full" />
+            : <span className="skeleton flex h-full items-center justify-center"><FileText className="h-8 w-8 text-ink-300" /></span>}
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/10 to-transparent" />
+        </button>
+      )}
+      <div className="flex w-full items-center gap-2.5 px-3 py-2.5">
+        <button onClick={open} className="flex min-w-0 flex-1 items-center gap-2.5 text-left" title={f.name}>
+          {isPdf ? (
+            <span className="flex h-9 w-8 shrink-0 items-center justify-center rounded-md bg-red-500 text-[9px] font-extrabold tracking-wide text-white">PDF</span>
+          ) : (
+            <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-lg", iconColor)}><DocIcon className="h-5 w-5" /></span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-medium text-ink-900">{f.name}</span>
+            <span className="block truncate text-[11px] text-ink-400">{meta}</span>
+          </span>
+        </button>
+        <button onClick={() => void download()} className="shrink-0 rounded-lg p-1.5 text-ink-400 hover:bg-ink-100 hover:text-ink-700" title="Download" aria-label={`Download ${f.name}`}>
+          <Download className="h-4 w-4" />
+        </button>
+      </div>
+      {viewerOpen && (isPdf || isText) && <AttachmentViewer fileId={fileId} file={f} onClose={() => setViewerOpen(false)} />}
+    </div>
+  );
+}
+
+function AttachmentViewer({ fileId, file, onClose }: { fileId: string; file: FileItem; onClose: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    let created: string | null = null;
+    downloadFileObjectUrl(fileId, true).then((u) => { created = u; if (alive) setUrl(u); }).catch((e) => { if (alive) setError(errMessage(e)); });
+    return () => { alive = false; if (created) URL.revokeObjectURL(created); };
+  }, [fileId]);
+  const download = async () => {
+    try { const u = await downloadFileObjectUrl(fileId); triggerDownload(u, file.name); }
+    catch (e) { toast(errMessage(e), "error"); }
+  };
+  return (
+    <Modal open onClose={onClose} title={file.name} wide>
+      {error && <p className="py-6 text-center text-sm text-red-600">{error}</p>}
+      {!url && !error && <div className="flex justify-center py-10"><Spinner /></div>}
+      {url && <iframe src={url} title={file.name} className="h-[65vh] w-full rounded-xl border border-ink-200 bg-white" />}
+      <div className="mt-3 text-right">
+        <Button variant="secondary" size="sm" onClick={() => void download()}><Download className="h-4 w-4" />Download</Button>
+      </div>
+    </Modal>
+  );
+}
+
 function MessageRow({ message: m, grouped, showIdentity, readByOther, deliveredToOther, replyPreview, canModerate, onReply, onReact, onPin, onDelete, onEdit, confirm }: {
   message: MessageItem;
   grouped: boolean;
@@ -606,7 +728,7 @@ function MessageRow({ message: m, grouped, showIdentity, readByOther, deliveredT
   );
   const attachmentsRow = m.attachments.length > 0 && (
     <div className={cn("mt-1.5 flex flex-wrap gap-1.5", own && "justify-end")}>
-      {m.attachments.map((fid) => <AttachmentChip key={fid} fileId={fid} />)}
+      {m.attachments.map((fid) => <MessageAttachment key={fid} fileId={fid} />)}
     </div>
   );
   const reactionsRow = groupedReactions.length > 0 && (

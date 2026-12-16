@@ -735,6 +735,22 @@ test("critical scenarios (sequential)", async (t) => {
     const overview = await headAgent.get(`/api/calendar/overview?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
     assert.equal(overview.status, 200);
     assert.ok((overview.body.data.meetings ?? []).some((m: any) => m.id === mid));
+    // Manual-link flow: organizer creates in Zoom themselves and pastes the join link back.
+    const manual = await headAgent.post("/api/meetings").set(CSRF).send({
+      title: "Manual Zoom", startAt: start, endAt: end, meetingType: "zoom",
+      meetingLink: "https://zoom.us/j/12345678901", participantIds: [S.users.eng],
+    });
+    assert.equal(manual.status, 201, JSON.stringify(manual.body));
+    assert.equal(manual.body.data.meeting.meetingLink, "https://zoom.us/j/12345678901");
+    assert.equal(manual.body.data.meeting.linkIsPlaceholder, false);
+    const badLink = await headAgent.post("/api/meetings").set(CSRF).send({
+      title: "Bad link", startAt: start, endAt: end, meetingType: "zoom", meetingLink: "https://meet.google.com/abc-defg-hij",
+    });
+    assert.equal(badLink.status, 400);
+    const relinked = await headAgent.patch(`/api/meetings/${manual.body.data.meeting.id}`).set(CSRF).send({ meetingLink: "https://zoom.us/j/10987654321?pwd=secret" });
+    assert.equal(relinked.status, 200, JSON.stringify(relinked.body));
+    assert.equal(relinked.body.data.meeting.meetingLink, "https://zoom.us/j/10987654321?pwd=secret");
+
     // Cancel by organizer; record remains visible to participants as cancelled
     assert.equal((await headAgent.delete(`/api/meetings/${mid}`).set(CSRF)).status, 200);
     const after = await salesAgent.get(`/api/meetings/${mid}`);

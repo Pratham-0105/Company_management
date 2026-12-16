@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, Flag, ListChecks, Plus, Video, X } from "lucide-react";
+import { ArrowUpRight, CalendarCheck, CalendarDays, ChevronLeft, ChevronRight, Flag, ListChecks, Plus, Video, X } from "lucide-react";
 import { api } from "../lib/api";
 import { useAllProjects } from "../lib/hooks";
 import { useAuth } from "../store/AuthContext";
@@ -44,16 +44,18 @@ const meetingSchema = z.object({
   meetingType: z.enum(["zoom", "google-meet"]),
   location: z.string().max(300).optional(),
   project: z.string().optional(),
-}).refine((v) => v.endTime > v.startTime, { message: "End time must be after start time", path: ["endTime"] });
+  meetingLink: z.string().trim().max(500).optional(),
+}).refine((v) => v.endTime > v.startTime, { message: "End time must be after start time", path: ["endTime"] })
+  .refine((v) => {
+    if (!v.meetingLink) return true;
+    try {
+      const host = new URL(v.meetingLink).hostname;
+      return v.meetingType === "zoom" ? host === "zoom.us" || host.endsWith(".zoom.us") : host === "meet.google.com";
+    } catch { return false; }
+  }, { message: "Paste a valid Zoom or Google Meet link", path: ["meetingLink"] });
 
-export interface MeetingIntegrationsStatus {
-  google: { connected: boolean; email: string; expiresAt: string | null };
-  zoom: { connected: boolean; email: string; expiresAt: string | null };
-}
-
-function MeetingFormModal({ open, onClose, editing, initialDate, integrationStatus, onConnect }: {
+function MeetingFormModal({ open, onClose, editing, initialDate }: {
   open: boolean; onClose: () => void; editing?: MeetingItem | null; initialDate?: string;
-  integrationStatus?: MeetingIntegrationsStatus; onConnect?: (provider: "google" | "zoom") => void;
 }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -64,17 +66,26 @@ function MeetingFormModal({ open, onClose, editing, initialDate, integrationStat
     if (editing) {
       const s = partsInTz(editing.startAt, editing.timezone);
       const e = partsInTz(editing.endAt, editing.timezone);
-      return { title: editing.title, description: editing.description, date: s.date, startTime: s.time, endTime: e.time, timezone: editing.timezone, meetingType: editing.meetingType as "zoom" | "google-meet", location: editing.location, project: editing.project ?? "" };
+      return { title: editing.title, description: editing.description, date: s.date, startTime: s.time, endTime: e.time, timezone: editing.timezone, meetingType: editing.meetingType as "zoom" | "google-meet", location: editing.location, project: editing.project ?? "", meetingLink: editing.linkIsPlaceholder ? "" : editing.meetingLink };
     }
     const base = initialDate ?? toInputDate(new Date().toISOString());
-    return { title: "", description: "", date: base, startTime: "10:00", endTime: "11:00", timezone: browserTz, meetingType: "zoom" as const, location: "", project: "" };
+    return { title: "", description: "", date: base, startTime: "10:00", endTime: "11:00", timezone: browserTz, meetingType: "zoom" as const, location: "", project: "", meetingLink: "" };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing?.id, initialDate]);
-  const { register, handleSubmit, reset, watch, formState: { errors, isSubmitting } } = useForm<z.infer<typeof meetingSchema>>({
+  const { register, handleSubmit, reset, watch, setValue, formState: { errors, isSubmitting } } = useForm<z.infer<typeof meetingSchema>>({
     resolver: zodResolver(meetingSchema),
     values: defaults,
   });
   const selectedType = watch("meetingType");
+  const linkValue = watch("meetingLink") ?? "";
+  const detectedZoomId = linkValue.match(/zoom\.us\/j\/(\d{9,11})/)?.[1];
+  const detectedMeetCode = linkValue.match(/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})/)?.[1];
+  // Auto-fetch: pasting a Zoom/Meet link auto-selects the matching provider.
+  useEffect(() => {
+    if (detectedZoomId && selectedType !== "zoom") setValue("meetingType", "zoom");
+    else if (detectedMeetCode && selectedType !== "google-meet") setValue("meetingType", "google-meet");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkValue]);
 
   // Component mounts fresh each time the dialog opens: seed the form once on mount.
   useEffect(() => {
@@ -91,6 +102,7 @@ function MeetingFormModal({ open, onClose, editing, initialDate, integrationStat
       startAt, endAt, timezone: vals.timezone || browserTz,
       meetingType: vals.meetingType, participantIds, location: vals.location || undefined,
       project: vals.project || null,
+      meetingLink: vals.meetingLink?.trim() ? vals.meetingLink.trim() : undefined,
     };
     try {
       const data = editing
@@ -147,20 +159,32 @@ function MeetingFormModal({ open, onClose, editing, initialDate, integrationStat
               </label>
             ))}
           </div>
-          {(() => {
-            const provider = selectedType === "zoom" ? "zoom" : "google";
-            const st = provider === "zoom" ? integrationStatus?.zoom : integrationStatus?.google;
-            const label = provider === "zoom" ? "Zoom" : "Google";
-            if (st?.connected) {
-              return <p className="mt-2 text-xs text-emerald-700">✓ Real {label} link will be created on your connected account{st.email ? ` (${st.email})` : ""} and emailed to participants.</p>;
-            }
-            return (
-              <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                <span>Your {label} account isn't connected — this meeting will save with a placeholder link.</span>
-                {onConnect && <Button type="button" size="sm" variant="secondary" onClick={() => onConnect(provider)}>Connect {label}</Button>}
-              </p>
-            );
-          })()}
+          <div className="mt-3 rounded-xl border border-brand-100 bg-brand-50/70 px-4 py-3">
+            {selectedType === "zoom" ? (
+              <>
+                <p className="text-sm font-medium text-ink-900">Create the meeting in Zoom, then paste its link here</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-ink-500">1) Click below (opens zoom.us) &nbsp; 2) Schedule your meeting there &nbsp; 3) Copy the join link and paste it under this box — it's auto-detected and saved on this meeting.</p>
+                <a href="https://zoom.us/meeting" target="_blank" rel="noopener noreferrer" className="mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-[13px] font-medium text-ink-800 hover:bg-ink-50">
+                  Create in Zoom <ArrowUpRight className="h-3.5 w-3.5" />
+                </a>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium text-ink-900">Create the meeting in Google Meet, then paste its link here</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-ink-500">1) Click below (opens Google Meet) &nbsp; 2) Start/schedule your meeting there &nbsp; 3) Copy its link and paste it under this box — it's auto-detected and saved on this meeting.</p>
+                <a href="https://meet.google.com/" target="_blank" rel="noopener noreferrer" className="mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 text-[13px] font-medium text-ink-800 hover:bg-ink-50">
+                  Create in Google Meet <ArrowUpRight className="h-3.5 w-3.5" />
+                </a>
+              </>
+            )}
+          </div>
+          <Field
+            label={selectedType === "zoom" ? "Paste Zoom link" : "Paste Google Meet link"}
+            error={errors.meetingLink?.message}
+            hint={detectedZoomId ? `✓ Zoom meeting ID ${detectedZoomId} detected — will be saved & emailed to participants.` : detectedMeetCode ? `✓ Google Meet code ${detectedMeetCode} detected — will be saved & emailed to participants.` : "Optional: paste the join link you just created. Leave empty only if you'll add it later via Edit."}
+          >
+            <Input placeholder={selectedType === "zoom" ? "https://zoom.us/j/…" : "https://meet.google.com/…"} {...register("meetingLink")} />
+          </Field>
         </div>
         <Field label="Participants" hint="They'll receive the invite by email + in-app notification.">
           <UserMultiPicker value={participantIds} onChange={setParticipantIds} placeholder="Search employees to invite…" excludeIds={user ? [user.id] : []} />
@@ -211,38 +235,6 @@ export default function CalendarPage() {
   const overview = useQuery({
     queryKey: ["calendar", range.from, range.to],
     queryFn: () => api.get<CalendarOverview>(`/api/calendar/overview?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`),
-  });
-
-  const [searchParams, setSearchParams] = useSearchParams();
-  const connQ = useQuery({
-    queryKey: ["meeting-integrations"],
-    queryFn: () => api.get<MeetingIntegrationsStatus>("/api/calendar/integrations/status"),
-  });
-  useEffect(() => {
-    const connected = searchParams.get("connected");
-    const connectError = searchParams.get("connect_error");
-    if (connected) {
-      toast(`${connected === "zoom" ? "Zoom" : "Google"} account connected — new meetings will generate real links on your account.`);
-      connQ.refetch();
-    }
-    if (connectError) toast(`Could not connect ${connectError === "zoom" ? "Zoom" : "Google"} — please try again.`, "error");
-    if (connected || connectError) {
-      const p = new URLSearchParams(searchParams);
-      p.delete("connected"); p.delete("connect_error");
-      setSearchParams(p, { replace: true });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
-  const connectProvider = async (provider: "google" | "zoom") => {
-    try {
-      const d = await api.get<{ url: string }>(`/api/calendar/${provider}/connect-url`);
-      window.open(d.url, "_blank", "width=720,height=780");
-    } catch (e) { toast(errMessage(e), "error"); }
-  };
-  const disconnectMut = useMutation({
-    mutationFn: (provider: "google" | "zoom") => api.del(`/api/calendar/${provider}`),
-    onSuccess: () => { connQ.refetch(); toast("Account disconnected."); },
-    onError: (e) => toast(errMessage(e), "error"),
   });
 
   const itemsByDay = useMemo(() => {
@@ -324,23 +316,6 @@ export default function CalendarPage() {
           </>
         )}
       />
-
-      <div className="card mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <span className="flex items-center gap-2 text-sm font-medium text-ink-900"><Video className="h-4 w-4 text-brand-600" />Your meeting accounts</span>
-        {(["zoom", "google"] as const).map((provider) => {
-          const st = provider === "google" ? connQ.data?.google : connQ.data?.zoom;
-          const label = provider === "google" ? "Google" : "Zoom";
-          return st?.connected ? (
-            <span key={provider} className="flex items-center gap-2">
-              <Badge tone="green">{label} connected{st.email ? ` · ${st.email}` : ""}</Badge>
-              <Button variant="ghost" size="sm" onClick={() => disconnectMut.mutate(provider)}>Disconnect</Button>
-            </span>
-          ) : (
-            <Button key={provider} variant="secondary" size="sm" onClick={() => void connectProvider(provider)}><Video className="h-3.5 w-3.5" />Connect {label}</Button>
-          );
-        })}
-        <span className="w-full text-xs text-ink-400">Meeting links are created on your own connected account — participants join from the emailed link, no software needed on their side.</span>
-      </div>
 
       {overview.isLoading ? <LoadingRows rows={6} /> : overview.isError ? (
         <EmptyState title="Couldn't load calendar" description={errMessage(overview.error)} action={<Button onClick={() => overview.refetch()}>Retry</Button>} />
@@ -427,8 +402,6 @@ export default function CalendarPage() {
           open={formOpen}
           editing={editing}
           initialDate={selectedDate}
-          integrationStatus={connQ.data}
-          onConnect={(p) => void connectProvider(p)}
           onClose={() => { setFormOpen(false); setEditing(null); }}
         />
       )}
@@ -475,7 +448,7 @@ function MeetingDetailModal({ meeting: m, onClose, onEdit, onCancel, onRespond }
       <div className="space-y-4">
         {m.linkIsPlaceholder && !cancelled && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900">
-            Placeholder link — connect your {m.meetingType === "zoom" ? "Zoom" : "Google"} account using the “Your meeting accounts” card on the Calendar page, then edit/recreate this meeting to generate a real joinable link on your own account.
+            No join link yet — click Edit, create the meeting in {m.meetingType === "zoom" ? "Zoom" : "Google Meet"} (button in the form), then paste its link here and save. Participants will receive it by email.
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 text-sm text-ink-600">

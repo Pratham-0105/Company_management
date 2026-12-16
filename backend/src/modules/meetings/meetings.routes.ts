@@ -20,6 +20,7 @@ const meetingBase = z.object({
   endAt: z.string().datetime(),
   timezone: z.string().max(60).optional(),
   meetingType: z.enum(MEETING_TYPES),
+  meetingLink: z.string().url().max(500).optional(),
   participantIds: z.array(z.string()).max(200).optional(),
   location: z.string().max(300).optional(),
   project: z.string().optional().nullable(),
@@ -34,6 +35,19 @@ async function requireVisible(ctx: AuthUserContext, meeting: any) {
 function canManage(ctx: AuthUserContext, meeting: any): boolean {
   return isAdminLike(ctx) || oid(meeting.organizer) === ctx.id || hasPermission(ctx, "meetings.update") && oid(meeting.organizer) === ctx.id;
 }
+export function validateManualLink(link: string, type: string): { providerMeetingId: string } {
+  let url: URL;
+  try { url = new URL(link); } catch { throw badRequest("Meeting link is not a valid URL"); }
+  const host = url.hostname.toLowerCase();
+  if (type === "zoom") {
+    if (!(host === "zoom.us" || host.endsWith(".zoom.us"))) throw badRequest("Paste a Zoom link (zoom.us/…)");
+    const m = url.pathname.match(/\/j\/(\d{9,11})/);
+    return { providerMeetingId: m?.[1] ?? "" };
+  }
+  if (!(host === "meet.google.com")) throw badRequest("Paste a Google Meet link (meet.google.com/…)");
+  return { providerMeetingId: "" };
+}
+
 async function cleanParticipants(ids: string[] | undefined, organizerId: string): Promise<string[]> {
   const uniq = [...new Set((ids ?? []).filter(validId))].filter((id) => id !== organizerId);
   if (uniq.length) {
@@ -85,9 +99,11 @@ meetingsRouter.post("/", requirePermission("meetings.create"), asyncHandler(asyn
   const endAt = new Date(data.endAt);
   const emails = await attendeeEmails(participantIds);
   const organizerToken = await resolveOrganizerAccessToken(req.auth!.id, data.meetingType === "zoom" ? "zoom" : "google");
-  const provider = await createProviderMeeting(data.meetingType, {
-    title: data.title, description: data.description, startAt, endAt, timezone: data.timezone, attendeeEmails: emails,
-  }, organizerToken);
+  const provider = data.meetingLink
+    ? { link: data.meetingLink, providerMeetingId: validateManualLink(data.meetingLink, data.meetingType).providerMeetingId, placeholder: false }
+    : await createProviderMeeting(data.meetingType, {
+        title: data.title, description: data.description, startAt, endAt, timezone: data.timezone, attendeeEmails: emails,
+      }, organizerToken);
   const meeting = await Meeting.create({
     title: data.title, description: data.description ?? "", organizer: req.auth!.id,
     participants: participantIds.map((user) => ({ user, responseStatus: "invited" })),
@@ -131,7 +147,17 @@ meetingsRouter.patch("/:id", asyncHandler(async (req, res) => {
   if (data.startAt) { update.startAt = newStart; update.reminderSentAt = null; }
   if (data.endAt) update.endAt = newEnd;
   let addedParticipants: string[] = [];
-  if (data.meetingType !== undefined && data.meetingType !== meeting.meetingType) {
+  if (data.meetingLink !== undefined) {
+    // Manual link flow: organizer created the meeting on Zoom/Meet themselves and pasted the join link back.
+    const manual = validateManualLink(data.meetingLink, data.meetingType ?? meeting.meetingType);
+    if (meeting.providerMeetingId) {
+      await deleteProviderMeeting(meeting.meetingType, meeting.providerMeetingId, await resolveOrganizerAccessToken(req.auth!.id, meeting.meetingType === "zoom" ? "zoom" : "google"));
+    }
+    update.meetingLink = data.meetingLink;
+    update.providerMeetingId = manual.providerMeetingId;
+    update.linkIsPlaceholder = false;
+    if (data.meetingType !== undefined) update.meetingType = data.meetingType;
+  } else if (data.meetingType !== undefined && data.meetingType !== meeting.meetingType) {
     const participantIds = (meeting.participants ?? []).map((p: any) => oid(p.user));
     const newToken = await resolveOrganizerAccessToken(req.auth!.id, data.meetingType === "zoom" ? "zoom" : "google");
     const provider = await createProviderMeeting(data.meetingType, {

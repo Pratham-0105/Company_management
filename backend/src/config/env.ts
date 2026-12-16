@@ -56,6 +56,10 @@ export const env = {
     serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? "",
     privateKey: (process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY ?? "").replace(/\\n/g, "\n"),
     calendarId: process.env.GOOGLE_CALENDAR_ID ?? "primary",
+    // OAuth user refresh-token path (same company account/client as Drive by default — scopes: calendar.events).
+    clientId: process.env.GOOGLE_CALENDAR_CLIENT_ID ?? "",
+    clientSecret: process.env.GOOGLE_CALENDAR_CLIENT_SECRET ?? "",
+    refreshToken: process.env.GOOGLE_CALENDAR_REFRESH_TOKEN ?? "",
   },
   googleDrive: {
     clientId: process.env.GOOGLE_DRIVE_CLIENT_ID ?? "",

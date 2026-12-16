@@ -36,7 +36,8 @@ async function main() {
   authUrl.searchParams.set("client_id", clientId);
   authUrl.searchParams.set("redirect_uri", redirectUri);
   authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("scope", "https://www.googleapis.com/auth/drive.file");
+  // drive.file (storage) + calendar.events (real Google Meet links via Calendar API) — one consent, one refresh token for both.
+  authUrl.searchParams.set("scope", "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar.events");
   authUrl.searchParams.set("state", state);
   authUrl.searchParams.set("access_type", "offline");
   authUrl.searchParams.set("prompt", "consent");
@@ -65,6 +66,7 @@ async function main() {
       console.log(`GOOGLE_DRIVE_CLIENT_ID=${clientId}`);
       console.log(`GOOGLE_DRIVE_CLIENT_SECRET=${clientSecret}`);
       console.log(`GOOGLE_DRIVE_REFRESH_TOKEN=${json.refresh_token}`);
+      console.log(`GOOGLE_CALENDAR_REFRESH_TOKEN=${json.refresh_token}`);
       console.log(`GOOGLE_DRIVE_RETENTION_DAYS=60`);
       console.log("Keep the refresh token + client secret private (like passwords). Never commit them.");
       server.close(() => process.exit(0));

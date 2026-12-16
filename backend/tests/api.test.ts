@@ -24,6 +24,7 @@ import { GoogleDriveStorageProvider } from "../src/services/storage/google-drive
 import { FileRecord } from "../src/models/Storage.js";
 import { runDriveRetentionSweep } from "../src/modules/files/files.service.js";
 import { runMeetingReminders } from "../src/modules/meetings/meetings.service.js";
+import { createProviderMeeting } from "../src/services/meetingProviders.js";
 
 const TEST_URI = process.env.TEST_MONGODB_URI ?? "mongodb://localhost:27017/company-workspace-test";
 const PW = "TestPass123!";
@@ -53,9 +54,13 @@ async function makeUser(email: string, roleCode: string, opts: { department?: st
 }
 
 before(async () => {
-  // Never send real email from tests, even if the developer's backend/.env has SMTP configured.
+  // Never send real email (or call real Zoom/Google/Drive APIs) from tests, even if backend/.env has live credentials.
   (env.smtp as any).host = "";
   (env as any).brevoApiKey = "";
+  (env.zoom as any).accountId = ""; (env.zoom as any).clientId = ""; (env.zoom as any).clientSecret = "";
+  (env.googleCalendar as any).serviceAccountEmail = ""; (env.googleCalendar as any).privateKey = "";
+  (env.googleCalendar as any).refreshToken = ""; (env.googleCalendar as any).clientId = ""; (env.googleCalendar as any).clientSecret = "";
+  (env.googleDrive as any).clientId = ""; (env.googleDrive as any).clientSecret = ""; (env.googleDrive as any).refreshToken = "";
   await connectDb(TEST_URI);
   await mongoose.connection.dropDatabase();
   for (const p of PERMISSIONS) await PermissionDoc.updateOne({ code: p.code }, { $set: { label: p.label, group: p.group } }, { upsert: true });
@@ -159,6 +164,44 @@ test("brevo api provider: sendMail posts to api.brevo.com with api-key header (m
     globalThis.fetch = origFetch;
     (env as any).brevoApiKey = origKey;
     env.smtp.from = origFrom;
+  }
+});
+
+test("google meet provider: refresh-token OAuth + Calendar create returns real hangout link (mocked fetch)", async () => {
+  const origFetch = globalThis.fetch;
+  const savedCal = { ...env.googleCalendar };
+  const savedDrive = { clientId: env.googleDrive.clientId, clientSecret: env.googleDrive.clientSecret };
+  let eventBody: any = null;
+  (globalThis as any).fetch = async (url: string, init: any = {}) => {
+    const u = String(url);
+    if (u.includes("oauth2.googleapis.com/token")) {
+      assert.ok(String(init.body).includes("refresh_token"), "oauth refresh_token grant used");
+      return new Response(JSON.stringify({ access_token: "gtok" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    if (u.includes("/calendars/primary/events")) {
+      eventBody = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ id: "evt-1", hangoutLink: "https://meet.google.com/abc-defg-hij" }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response("unexpected url " + u, { status: 500 });
+  };
+  try {
+    (env.googleCalendar as any).refreshToken = "rtok";
+    (env.googleDrive as any).clientId = "cid";
+    (env.googleDrive as any).clientSecret = "csecret";
+    const r = await createProviderMeeting("google-meet", {
+      title: "Demo", startAt: new Date(), endAt: new Date(Date.now() + 1800_000), timezone: "Asia/Kolkata",
+      attendeeEmails: ["a@example.com"],
+    });
+    assert.equal(r.link, "https://meet.google.com/abc-defg-hij");
+    assert.equal(r.placeholder, false);
+    assert.equal(r.providerMeetingId, "evt-1");
+    assert.equal(eventBody.conferenceData.createRequest.conferenceSolutionKey.type, "hangoutsMeet");
+    assert.deepEqual(eventBody.attendees, [{ email: "a@example.com" }]);
+  } finally {
+    globalThis.fetch = origFetch;
+    Object.assign(env.googleCalendar, savedCal);
+    (env.googleDrive as any).clientId = savedDrive.clientId;
+    (env.googleDrive as any).clientSecret = savedDrive.clientSecret;
   }
 });
 

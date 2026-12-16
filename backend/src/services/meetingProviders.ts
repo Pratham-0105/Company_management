@@ -7,8 +7,10 @@ import { env } from "../config/env.js";
  * - Zoom: real scheduled meetings via the Zoom Server-to-Server OAuth API when
  *   ZOOM_ACCOUNT_ID + ZOOM_CLIENT_ID + ZOOM_CLIENT_SECRET are configured.
  * - Google Meet: real Meet links via Google Calendar API (conferenceData
- *   hangoutsMeet) when a service account with Calendar access is configured
- *   (GOOGLE_SERVICE_ACCOUNT_EMAIL / _PRIVATE_KEY / GOOGLE_CALENDAR_ID).
+ *   hangoutsMeet) when either a service account (GOOGLE_SERVICE_ACCOUNT_EMAIL /
+ *   _PRIVATE_KEY / GOOGLE_CALENDAR_ID) or the company account's OAuth refresh
+ *   token with the calendar.events scope is configured (falls back to the
+ *   Drive OAuth client/token — one consent covers both).
  * Without credentials we return clearly-flagged placeholder links
  * (linkIsPlaceholder=true) so the scheduling flow works end-to-end today and
  * upgrades transparently once credentials are added — see docs/EMAIL.md-style
@@ -29,7 +31,15 @@ export interface ProviderMeetingResult {
 }
 
 const zoomConfigured = () => !!(env.zoom.accountId && env.zoom.clientId && env.zoom.clientSecret);
-const googleConfigured = () => !!(env.googleCalendar.serviceAccountEmail && env.googleCalendar.privateKey);
+// Google Meet via service account OR via the company account's OAuth refresh token
+// (falls back to the Drive OAuth client/token when calendar-specific ones are unset —
+//  one consent granting drive.file + calendar.events covers both features).
+const calClientId = () => env.googleCalendar.clientId || env.googleDrive.clientId;
+const calClientSecret = () => env.googleCalendar.clientSecret || env.googleDrive.clientSecret;
+const calRefreshToken = () => env.googleCalendar.refreshToken || env.googleDrive.refreshToken;
+const googleConfigured = () =>
+  !!(env.googleCalendar.serviceAccountEmail && env.googleCalendar.privateKey) ||
+  !!(calRefreshToken() && calClientId() && calClientSecret());
 
 async function zoomAccessToken(): Promise<string> {
   const basic = Buffer.from(`${env.zoom.clientId}:${env.zoom.clientSecret}`).toString("base64");
@@ -44,22 +54,39 @@ async function zoomAccessToken(): Promise<string> {
 }
 
 async function googleAccessToken(): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
-  const assertion = jwt.sign(
-    {
-      iss: env.googleCalendar.serviceAccountEmail,
-      scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar",
-      aud: "https://oauth2.googleapis.com/token",
-      exp: now + 3600,
-      iat: now,
-    },
-    env.googleCalendar.privateKey,
-    { algorithm: "RS256" },
-  );
+  if (env.googleCalendar.serviceAccountEmail && env.googleCalendar.privateKey) {
+    const now = Math.floor(Date.now() / 1000);
+    const assertion = jwt.sign(
+      {
+        iss: env.googleCalendar.serviceAccountEmail,
+        scope: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar",
+        aud: "https://oauth2.googleapis.com/token",
+        exp: now + 3600,
+        iat: now,
+      },
+      env.googleCalendar.privateKey,
+      { algorithm: "RS256" },
+    );
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) throw new Error(`Google Calendar token exchange failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    const json = (await res.json()) as { access_token: string };
+    return json.access_token;
+  }
+  // OAuth user refresh-token path (company account consented via google-drive-auth with calendar scope).
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+    body: new URLSearchParams({
+      client_id: calClientId(),
+      client_secret: calClientSecret(),
+      refresh_token: calRefreshToken(),
+      grant_type: "refresh_token",
+    }),
     signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) throw new Error(`Google Calendar token exchange failed (${res.status}): ${(await res.text()).slice(0, 200)}`);

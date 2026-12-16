@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CalendarClock, CalendarDays, CheckCircle2, FolderKanban, FolderOpen, ListChecks, MessageSquare, Plus, Search, Upload, Users, Video } from "lucide-react";
-import { api } from "../lib/api";
+import { api, IS_DESKTOP } from "../lib/api";
 import { useAuth } from "../store/AuthContext";
 import type { FileItem, MeetingItem, TaskItem } from "../lib/types";
 import { fmtDate, priorityTone, timeAgo, titleCase, fileSize } from "../lib/utils";
@@ -46,12 +46,12 @@ export default function DashboardPage() {
 
   return (
     <>
-      {/* Mobile / Android design (phones) */}
-      <div className="lg:hidden">
+      {/* Mobile design: app builds at any narrow width; web builds only on true phone widths (<640px) */}
+      <div className={IS_DESKTOP ? "lg:hidden" : "sm:hidden"}>
         <MobileDashboard data={data} firstName={firstName} canCreateTask={hasPermission("tasks.create")} canUpload={hasPermission("files.upload")} />
       </div>
-      {/* Web / desktop design (wide screens) */}
-      <div className="hidden lg:block">
+      {/* Web / desktop design */}
+      <div className={IS_DESKTOP ? "hidden lg:block" : "hidden sm:block"}>
       <PageHeader
         title={`Welcome back, ${firstName}`}
         subtitle="Here's what's happening across your workspace."

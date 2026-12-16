@@ -561,6 +561,55 @@ function AttachmentChip({ fileId, onRemove }: { fileId: string; onRemove?: () =>
   );
 }
 
+/** First-page PDF thumbnail rendered client-side with PDF.js (lazy chunk, only for PDFs in view). */
+function PdfPreviewStrip({ fileId, file, onOpen }: { fileId: string; file: FileItem; onOpen: () => void }) {
+  const [thumb, setThumb] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const pdfjs: any = await import("pdfjs-dist");
+        const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
+        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+        const blobUrl = await downloadFileObjectUrl(fileId, true);
+        const buf = await (await fetch(blobUrl)).arrayBuffer();
+        URL.revokeObjectURL(blobUrl);
+        const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+        const page = await doc.getPage(1);
+        const viewport = page.getViewport({ scale: 1.4 });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("canvas unavailable");
+        await (page as any).render({ canvasContext: ctx, viewport }).promise;
+        if (alive) setThumb(canvas.toDataURL("image/png"));
+      } catch {
+        if (alive) setFailed(true);
+      }
+    })();
+    return () => { alive = false; };
+  }, [fileId]);
+
+  if (failed) {
+    return (
+      <button onClick={onOpen} className="flex h-32 w-full flex-col items-center justify-center gap-1.5 bg-ink-50 text-ink-400" title="Open PDF">
+        <FileText className="h-9 w-9" />
+        <span className="text-[11px]">PDF preview unavailable — click to open</span>
+      </button>
+    );
+  }
+  return (
+    <button onClick={onOpen} className="relative block h-32 w-full overflow-hidden bg-white" title="Preview PDF">
+      {thumb
+        ? <img src={thumb} alt={file.name} className="h-full w-full object-cover object-top" />
+        : <span className="skeleton flex h-full items-center justify-center"><FileText className="h-8 w-8 text-ink-300" /></span>}
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/10 to-transparent" />
+    </button>
+  );
+}
+
 /** Rich chat attachment: inline image, PDF card with first-page preview strip, or document card — click to open. */
 function MessageAttachment({ fileId }: { fileId: string }) {
   const q = useQuery({ queryKey: ["file", fileId], queryFn: () => api.get<{ file: FileItem }>(`/api/files/${fileId}`), staleTime: 60_000 });
@@ -571,7 +620,7 @@ function MessageAttachment({ fileId }: { fileId: string }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   useEffect(() => {
-    if (!isImage && !isPdf) return;
+    if (!isImage) return; // PDFs render their own thumbnail via PdfPreviewStrip
     let alive = true;
     let created: string | null = null;
     downloadFileObjectUrl(fileId, true).then((u) => { created = u; if (alive) setPreviewUrl(u); }).catch(() => undefined);
@@ -602,7 +651,7 @@ function MessageAttachment({ fileId }: { fileId: string }) {
       <>
         <button onClick={() => setViewerOpen(true)} className="block w-full max-w-[280px] overflow-hidden rounded-[20px] border border-ink-100 bg-ink-100 text-left" title="Open image">
           {previewUrl
-            ? <img src={previewUrl} alt={f.name} className="max-h-72 w-full object-cover" />
+            ? <img src={previewUrl} alt={f.name} className="max-h-72 w-full object-cover" onError={() => setPreviewUrl(null)} />
             : <span className="flex h-40 items-center justify-center text-ink-400"><FileImage className="h-8 w-8" /></span>}
         </button>
         {viewerOpen && previewUrl && (
@@ -629,14 +678,7 @@ function MessageAttachment({ fileId }: { fileId: string }) {
     : "text-sky-600 bg-sky-50";
   return (
     <div className="w-full max-w-[280px] overflow-hidden rounded-[20px] border border-ink-100 bg-white text-ink-900 shadow-sm">
-      {isPdf && (
-        <button onClick={() => setViewerOpen(true)} className="relative block h-32 w-full overflow-hidden bg-ink-50" title="Preview PDF">
-          {previewUrl
-            ? <iframe src={previewUrl} title={f.name} className="pointer-events-none h-full w-full" />
-            : <span className="skeleton flex h-full items-center justify-center"><FileText className="h-8 w-8 text-ink-300" /></span>}
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-black/10 to-transparent" />
-        </button>
-      )}
+      {isPdf && <PdfPreviewStrip fileId={fileId} file={f} onOpen={() => setViewerOpen(true)} />}
       <div className="flex w-full items-center gap-2.5 px-3 py-2.5">
         <button onClick={open} className="flex min-w-0 flex-1 items-center gap-2.5 text-left" title={f.name}>
           {isPdf ? (

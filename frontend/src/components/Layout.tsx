@@ -5,7 +5,7 @@ import {
   Bell, Building2, CalendarDays, CheckCheck, ChevronDown, FileText, FolderOpen, Hash, LayoutDashboard, ListChecks,
   LogOut, Menu, MessageSquare, PieChart, Search, Settings, ShieldCheck, Users, UserRound, X, FolderKanban,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, IS_DESKTOP } from "../lib/api";
 import { getSocket } from "../lib/socket";
 import type { ConversationItem, NotificationItem, Paged } from "../lib/types";
 import { useAuth } from "../store/AuthContext";
@@ -177,7 +177,7 @@ export function AppLayout() {
   return (
     <div className="flex min-h-screen">
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 bg-ink-950 lg:block">{sidebarContent}</aside>
+      <aside className={cn("sticky top-0 hidden h-screen shrink-0 bg-ink-950 md:block", IS_DESKTOP ? "w-64 lg:block" : "w-60 xl:w-64")}>{sidebarContent}</aside>
 
       {/* Mobile drawer */}
       {mobileOpen && (
@@ -190,11 +190,11 @@ export function AppLayout() {
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col pb-16 lg:pb-0">
+      <div className={cn("flex min-w-0 flex-1 flex-col", IS_DESKTOP && "pb-16 lg:pb-0")}>
         <header className="sticky top-0 z-40 border-b border-ink-200 bg-white/90 backdrop-blur">
           <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
-            <button className="rounded-lg p-2 text-ink-600 hover:bg-ink-100 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
-            <span className="flex items-center gap-2 lg:hidden">
+            <button className={cn("rounded-lg p-2 text-ink-600 hover:bg-ink-100", IS_DESKTOP ? "lg:hidden" : "md:hidden")} onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
+            <span className={cn("flex items-center gap-2", IS_DESKTOP ? "lg:hidden" : "md:hidden")}>
               {branding.data?.logoUrl ? <img src={branding.data.logoUrl} alt="" className="h-7 w-7 rounded-lg object-contain" /> : <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-[11px] font-bold text-white">CW</span>}
               <span className="max-w-[130px] truncate text-sm font-semibold text-ink-950">{branding.data?.companyName ?? "Company Workspace"}</span>
             </span>
@@ -288,8 +288,8 @@ export function AppLayout() {
         </footer>
       </div>
 
-      {/* Mobile / Android app bottom navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Primary">
+      {/* Bottom navigation: mobile APP builds only (Tauri Android/desktop), never the web app */}
+      {IS_DESKTOP && <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Primary">
         <div className="flex">
           <BottomItem to="/" end icon={<LayoutDashboard className="h-5 w-5" />} label="Home" />
           <BottomItem to="/my-tasks" icon={<ListChecks className="h-5 w-5" />} label="Tasks" />
@@ -299,7 +299,7 @@ export function AppLayout() {
             <Menu className="h-5 w-5" />More
           </button>
         </div>
-      </nav>
+      </nav>}
     </div>
   );
 }

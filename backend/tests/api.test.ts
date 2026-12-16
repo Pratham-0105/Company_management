@@ -205,6 +205,21 @@ test("google meet provider: refresh-token OAuth + Calendar create returns real h
   }
 });
 
+test("zoom provider with organizer token: creates real join_url via mocked Zoom API", async () => {
+  const origFetch = globalThis.fetch;
+  let authHeader = "";
+  (globalThis as any).fetch = async (url: string, init: any = {}) => {
+    authHeader = String(init.headers?.authorization ?? "");
+    return new Response(JSON.stringify({ id: 987654321, join_url: "https://zoom.us/j/987654321" }), { status: 201, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const r = await createProviderMeeting("zoom", { title: "Demo", startAt: new Date(), endAt: new Date(Date.now() + 1800_000) }, "user-zoom-token");
+    assert.equal(r.link, "https://zoom.us/j/987654321");
+    assert.equal(r.placeholder, false);
+    assert.equal(authHeader, "Bearer user-zoom-token");
+  } finally { globalThis.fetch = origFetch; }
+});
+
 test("google drive provider: token+folder+multipart upload, get, exists, delete, usage (mocked fetch)", async () => {
   const origFetch = globalThis.fetch;
   const saved = { ...env.googleDrive };
@@ -715,6 +730,52 @@ test("critical scenarios (sequential)", async (t) => {
     assert.equal((await headAgent.delete(`/api/meetings/${mid}`).set(CSRF)).status, 200);
     const after = await salesAgent.get(`/api/meetings/${mid}`);
     assert.equal(after.body.data.meeting.status, "cancelled");
+  });
+
+  await t.test("per-user google connection: mocked OAuth callback stores connection; organizer creates real Meet link", async () => {
+    const origFetch = globalThis.fetch;
+    let calendarAuth = "";
+    (globalThis as any).fetch = async (url: string, init: any = {}) => {
+      const u = String(url);
+      if (u.includes("oauth2.googleapis.com/token")) {
+        return new Response(JSON.stringify({ access_token: "g-access", refresh_token: "g-refresh", expires_in: 3600, scope: "openid email https://www.googleapis.com/auth/calendar.events" }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (u.includes("openidconnect.googleapis.com/v1/userinfo")) {
+        return new Response(JSON.stringify({ email: "eng@example.com" }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (u.includes("/calendars/primary/events")) {
+        calendarAuth = String(init.headers?.authorization ?? "");
+        return new Response(JSON.stringify({ id: "evt-9", hangoutLink: "https://meet.google.com/real-link-123" }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      return new Response("unexpected url " + u, { status: 500 });
+    };
+    try {
+      const savedDriveId = (env.googleDrive as any).clientId;
+      const savedDriveSecret = (env.googleDrive as any).clientSecret;
+      (env.googleDrive as any).clientId = "cid-test";
+      (env.googleDrive as any).clientSecret = "csecret-test";
+      const connect = await engAgent.get("/api/calendar/google/connect-url");
+      assert.equal(connect.status, 200, JSON.stringify(connect.body));
+      const state = new URL(connect.body.data.url).searchParams.get("state");
+      assert.ok(state);
+      const cb = await request(app).get(`/api/calendar/google/callback?code=testcode&state=${state}`);
+      assert.ok([200, 302].includes(cb.status), `callback status ${cb.status}`);
+      const status = await engAgent.get("/api/calendar/integrations/status");
+      assert.equal(status.body.data.google.connected, true);
+      assert.equal(status.body.data.google.email, "eng@example.com");
+      const created = await engAgent.post("/api/meetings").set(CSRF).send({
+        title: "Eng meet", startAt: new Date(Date.now() + 3600_000).toISOString(), endAt: new Date(Date.now() + 7200_000).toISOString(),
+        meetingType: "google-meet", participantIds: [S.users.sales],
+      });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      assert.equal(created.body.data.meeting.meetingLink, "https://meet.google.com/real-link-123");
+      assert.equal(created.body.data.meeting.linkIsPlaceholder, false);
+      assert.equal(calendarAuth, "Bearer g-access");
+      (env.googleDrive as any).clientId = savedDriveId;
+      (env.googleDrive as any).clientSecret = savedDriveSecret;
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
   await t.test("dashboard + reports endpoints respond for admin; employee reports scoped", async () => {

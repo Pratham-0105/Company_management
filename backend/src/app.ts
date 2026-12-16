@@ -21,6 +21,7 @@ import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { filesRouter, foldersRouter, storageRouter } from "./modules/files/files.routes.js";
 import { announcementsRouter, knowledgeRouter } from "./modules/knowledge/knowledge.routes.js";
 import { calendarRouter, meetingsRouter } from "./modules/meetings/meetings.routes.js";
+import { meetingIntegrationsRouter } from "./modules/meetings/integrations.routes.js";
 import { notificationsRouter } from "./modules/notifications/notifications.routes.js";
 import { organizationRouter } from "./modules/organization/organization.routes.js";
 import { projectsRouter } from "./modules/projects/projects.routes.js";
@@ -62,6 +63,9 @@ export function createApp() {
   app.use("/api/auth", authRouter);
   app.use("/api/employees", usersRouter);
   app.use("/api/roles", rolesRouter);
+  // Mounted BEFORE organizationRouter (whose router.use(authenticate) would otherwise
+  // intercept the public OAuth callbacks at /api/calendar/google|zoom/callback).
+  app.use("/api/calendar", meetingIntegrationsRouter);
   app.use("/api", organizationRouter);
   app.use("/api/projects", projectsRouter);
   app.use("/api/tasks", tasksRouter);

@@ -4,6 +4,38 @@ import { isAdminLike, type AuthUserContext } from "../../lib/permissions.js";
 import { notifyMany } from "../../lib/notify.js";
 import { sendMeetingEmail, type MeetingMailInfo } from "../../lib/mail.js";
 import { userSummaryMap, withSummary } from "../../lib/userSummary.js";
+import { MeetingConnection } from "../../models/MeetingConnection.js";
+import { decryptToken, encryptToken } from "../../lib/tokenCrypto.js";
+import { refreshGoogleAccessToken, refreshZoomAccessToken } from "../../services/meetingProviders.js";
+
+/** Resolve a fresh access token for the organizer's own connected Google/Zoom account (undefined = not connected). */
+export async function resolveOrganizerAccessToken(userId: string, provider: "google" | "zoom"): Promise<string | undefined> {
+  const conn = await MeetingConnection.findOne({ user: userId, provider }).lean();
+  if (!conn?.accessTokenEnc) return undefined;
+  try {
+    let access = decryptToken(conn.accessTokenEnc);
+    if (!conn.expiresAt || new Date(conn.expiresAt).getTime() < Date.now() + 60_000) {
+      const refresh = decryptToken(conn.refreshTokenEnc);
+      if (provider === "zoom") {
+        const r = await refreshZoomAccessToken(refresh);
+        access = r.accessToken;
+        await MeetingConnection.updateOne({ _id: conn._id }, {
+          accessTokenEnc: encryptToken(r.accessToken),
+          ...(r.refreshToken ? { refreshTokenEnc: encryptToken(r.refreshToken) } : {}),
+          expiresAt: r.expiresAt, updatedAt: new Date(),
+        });
+      } else {
+        const r = await refreshGoogleAccessToken(refresh);
+        access = r.accessToken;
+        await MeetingConnection.updateOne({ _id: conn._id }, { accessTokenEnc: encryptToken(r.accessToken), expiresAt: r.expiresAt, updatedAt: new Date() });
+      }
+    }
+    return access;
+  } catch (e) {
+    console.error(`[meetings] organizer ${provider} token resolve failed:`, e instanceof Error ? e.message : e);
+    return undefined;
+  }
+}
 
 export const oid = (v: unknown) => (v ? String((v as any)._id ?? v) : "");
 

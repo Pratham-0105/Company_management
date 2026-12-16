@@ -10,7 +10,7 @@ import { Meeting, MEETING_TYPES, RSVP_STATUSES } from "../../models/Meeting.js";
 import { Milestone, Project, Task } from "../../models/Work.js";
 import { User } from "../../models/User.js";
 import { createProviderMeeting, updateProviderMeeting, deleteProviderMeeting } from "../../services/meetingProviders.js";
-import { serializeMeeting, serializeMeetings, visibleMeetingFilter, notifyMeetingParticipants, oid, runMeetingReminders } from "./meetings.service.js";
+import { serializeMeeting, serializeMeetings, visibleMeetingFilter, notifyMeetingParticipants, oid, runMeetingReminders, resolveOrganizerAccessToken } from "./meetings.service.js";
 import { serializeTasks } from "../tasks/tasks.routes.js";
 
 const meetingBase = z.object({
@@ -84,9 +84,10 @@ meetingsRouter.post("/", requirePermission("meetings.create"), asyncHandler(asyn
   const startAt = new Date(data.startAt);
   const endAt = new Date(data.endAt);
   const emails = await attendeeEmails(participantIds);
+  const organizerToken = await resolveOrganizerAccessToken(req.auth!.id, data.meetingType === "zoom" ? "zoom" : "google");
   const provider = await createProviderMeeting(data.meetingType, {
     title: data.title, description: data.description, startAt, endAt, timezone: data.timezone, attendeeEmails: emails,
-  });
+  }, organizerToken);
   const meeting = await Meeting.create({
     title: data.title, description: data.description ?? "", organizer: req.auth!.id,
     participants: participantIds.map((user) => ({ user, responseStatus: "invited" })),
@@ -132,12 +133,13 @@ meetingsRouter.patch("/:id", asyncHandler(async (req, res) => {
   let addedParticipants: string[] = [];
   if (data.meetingType !== undefined && data.meetingType !== meeting.meetingType) {
     const participantIds = (meeting.participants ?? []).map((p: any) => oid(p.user));
+    const newToken = await resolveOrganizerAccessToken(req.auth!.id, data.meetingType === "zoom" ? "zoom" : "google");
     const provider = await createProviderMeeting(data.meetingType, {
       title: data.title ?? meeting.title, description: data.description ?? meeting.description,
       startAt: newStart, endAt: newEnd, timezone: data.timezone ?? meeting.timezone,
       attendeeEmails: await attendeeEmails(participantIds),
-    });
-    await deleteProviderMeeting(meeting.meetingType, meeting.providerMeetingId);
+    }, newToken);
+    await deleteProviderMeeting(meeting.meetingType, meeting.providerMeetingId, await resolveOrganizerAccessToken(req.auth!.id, meeting.meetingType === "zoom" ? "zoom" : "google"));
     update.meetingType = data.meetingType;
     update.meetingLink = provider.link;
     update.providerMeetingId = provider.providerMeetingId;
@@ -147,7 +149,7 @@ meetingsRouter.patch("/:id", asyncHandler(async (req, res) => {
       title: data.title ?? meeting.title, description: data.description ?? meeting.description,
       startAt: newStart, endAt: newEnd, timezone: data.timezone ?? meeting.timezone,
       attendeeEmails: await attendeeEmails((meeting.participants ?? []).map((p: any) => oid(p.user))),
-    });
+    }, await resolveOrganizerAccessToken(req.auth!.id, meeting.meetingType === "zoom" ? "zoom" : "google"));
   }
   if (data.participantIds !== undefined) {
     const cleaned = await cleanParticipants(data.participantIds, oid(meeting.organizer));
@@ -177,7 +179,7 @@ meetingsRouter.delete("/:id", asyncHandler(async (req, res) => {
   const allowed = isAdminLike(req.auth!) || oid(meeting.organizer) === req.auth!.id || hasPermission(req.auth!, "meetings.delete");
   if (!allowed) throw forbidden("Only the organizer or an administrator can cancel this meeting");
   if (meeting.status !== "cancelled") {
-    await deleteProviderMeeting(meeting.meetingType, meeting.providerMeetingId);
+    await deleteProviderMeeting(meeting.meetingType, meeting.providerMeetingId, await resolveOrganizerAccessToken(req.auth!.id, meeting.meetingType === "zoom" ? "zoom" : "google"));
     await Meeting.updateOne({ _id: id }, { status: "cancelled", updatedAt: new Date() });
     const fresh = await Meeting.findById(id).lean();
     await auditFor(req, "meeting.cancelled", "Meeting", id, {});

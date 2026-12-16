@@ -96,10 +96,38 @@ async function googleAccessToken(): Promise<string> {
 
 const calId = () => encodeURIComponent(env.googleCalendar.calendarId || "primary");
 
-export async function createProviderMeeting(type: "zoom" | "google-meet", input: ProviderMeetingInput): Promise<ProviderMeetingResult> {
+export async function refreshZoomAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken?: string; expiresAt: Date }> {
+  const basic = Buffer.from(`${env.zoom.clientId}:${env.zoom.clientSecret}`).toString("base64");
+  const res = await fetch("https://zoom.us/oauth/token", {
+    method: "POST",
+    headers: { authorization: `Basic ${basic}`, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`Zoom refresh failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  const json = (await res.json()) as { access_token: string; refresh_token?: string; expires_in?: number };
+  return { accessToken: json.access_token, refreshToken: json.refresh_token, expiresAt: new Date(Date.now() + (json.expires_in ?? 3600) * 1000) };
+}
+
+export async function refreshGoogleAccessToken(refreshToken: string): Promise<{ accessToken: string; expiresAt: Date }> {
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: calClientId(), client_secret: calClientSecret(),
+      refresh_token: refreshToken, grant_type: "refresh_token",
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`Google refresh failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  const json = (await res.json()) as { access_token: string; expires_in?: number };
+  return { accessToken: json.access_token, expiresAt: new Date(Date.now() + (json.expires_in ?? 3600) * 1000) };
+}
+
+export async function createProviderMeeting(type: "zoom" | "google-meet", input: ProviderMeetingInput, organizerAccessToken?: string): Promise<ProviderMeetingResult> {
   try {
-    if (type === "zoom" && zoomConfigured()) {
-      const token = await zoomAccessToken();
+    if (type === "zoom" && (organizerAccessToken || zoomConfigured())) {
+      const token = organizerAccessToken || await zoomAccessToken();
       const duration = Math.max(1, Math.round((input.endAt.getTime() - input.startAt.getTime()) / 60_000));
       const res = await fetch("https://api.zoom.us/v2/users/me/meetings", {
         method: "POST",
@@ -119,8 +147,8 @@ export async function createProviderMeeting(type: "zoom" | "google-meet", input:
       const json = (await res.json()) as { id?: number | string; join_url?: string };
       if (json.join_url) return { link: json.join_url, providerMeetingId: String(json.id ?? ""), placeholder: false };
     }
-    if (type === "google-meet" && googleConfigured()) {
-      const token = await googleAccessToken();
+    if (type === "google-meet" && (organizerAccessToken || googleConfigured())) {
+      const token = organizerAccessToken || await googleAccessToken();
       const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${calId()}/events?conferenceDataVersion=1&sendUpdates=all`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -150,11 +178,11 @@ export async function createProviderMeeting(type: "zoom" | "google-meet", input:
   return { link: `https://meet.google.com/${code()}-${code()}-${code()}`, providerMeetingId: "", placeholder: true };
 }
 
-export async function updateProviderMeeting(type: string, providerMeetingId: string, input: ProviderMeetingInput): Promise<void> {
+export async function updateProviderMeeting(type: string, providerMeetingId: string, input: ProviderMeetingInput, organizerAccessToken?: string): Promise<void> {
   if (!providerMeetingId) return;
   try {
-    if (type === "zoom" && zoomConfigured()) {
-      const token = await zoomAccessToken();
+    if (type === "zoom" && (organizerAccessToken || zoomConfigured())) {
+      const token = organizerAccessToken || await zoomAccessToken();
       const duration = Math.max(1, Math.round((input.endAt.getTime() - input.startAt.getTime()) / 60_000));
       await fetch(`https://api.zoom.us/v2/users/me/meetings/${encodeURIComponent(providerMeetingId)}`, {
         method: "PATCH",
@@ -162,8 +190,8 @@ export async function updateProviderMeeting(type: string, providerMeetingId: str
         body: JSON.stringify({ topic: input.title, start_time: input.startAt.toISOString(), duration, timezone: input.timezone || "Asia/Kolkata", agenda: input.description ?? "" }),
         signal: AbortSignal.timeout(20_000),
       });
-    } else if (type === "google-meet" && googleConfigured()) {
-      const token = await googleAccessToken();
+    } else if (type === "google-meet" && (organizerAccessToken || googleConfigured())) {
+      const token = organizerAccessToken || await googleAccessToken();
       await fetch(`https://www.googleapis.com/calendar/v3/calendars/${calId()}/events/${encodeURIComponent(providerMeetingId)}?conferenceDataVersion=1&sendUpdates=all`, {
         method: "PATCH",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -182,18 +210,18 @@ export async function updateProviderMeeting(type: string, providerMeetingId: str
   }
 }
 
-export async function deleteProviderMeeting(type: string, providerMeetingId: string): Promise<void> {
+export async function deleteProviderMeeting(type: string, providerMeetingId: string, organizerAccessToken?: string): Promise<void> {
   if (!providerMeetingId) return;
   try {
-    if (type === "zoom" && zoomConfigured()) {
-      const token = await zoomAccessToken();
+    if (type === "zoom" && (organizerAccessToken || zoomConfigured())) {
+      const token = organizerAccessToken || await zoomAccessToken();
       await fetch(`https://api.zoom.us/v2/users/me/meetings/${encodeURIComponent(providerMeetingId)}`, {
         method: "DELETE",
         headers: { authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(20_000),
       });
-    } else if (type === "google-meet" && googleConfigured()) {
-      const token = await googleAccessToken();
+    } else if (type === "google-meet" && (organizerAccessToken || googleConfigured())) {
+      const token = organizerAccessToken || await googleAccessToken();
       await fetch(`https://www.googleapis.com/calendar/v3/calendars/${calId()}/events/${encodeURIComponent(providerMeetingId)}?sendUpdates=all`, {
         method: "DELETE",
         headers: { authorization: `Bearer ${token}` },

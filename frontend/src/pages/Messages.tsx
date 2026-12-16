@@ -78,7 +78,7 @@ export default function MessagesPage() {
   });
 
   return (
-    <div className="card flex h-[calc(100dvh-235px)] min-h-[480px] overflow-hidden lg:h-[calc(100vh-170px)]">
+    <div className="card flex h-[calc(100dvh-265px)] min-h-0 overflow-hidden lg:h-[calc(100vh-170px)] lg:min-h-[480px]">
       {/* Left panel */}
       <aside className={cn("w-full shrink-0 flex-col border-r border-ink-100 md:flex md:w-[320px]", selection ? "hidden md:flex" : "flex")}>
         <div className="flex items-center gap-2 border-b border-ink-100 p-3">
@@ -588,7 +588,7 @@ function MessageAttachment({ fileId }: { fileId: string }) {
     else void download();
   };
 
-  if (q.isLoading) return <div className="skeleton h-24 w-[280px] max-w-full rounded-[20px]" />;
+  if (q.isLoading) return <div className="skeleton h-24 w-full max-w-[280px] rounded-[20px]" />;
   if (!f) {
     return (
       <button onClick={() => void download()} className="inline-flex items-center gap-1.5 rounded-full bg-ink-100 py-1 pl-2.5 pr-2.5 text-xs font-medium text-ink-700">
@@ -600,7 +600,7 @@ function MessageAttachment({ fileId }: { fileId: string }) {
   if (isImage) {
     return (
       <>
-        <button onClick={() => setViewerOpen(true)} className="block w-[280px] max-w-full overflow-hidden rounded-[20px] border border-ink-100 bg-ink-100 text-left" title="Open image">
+        <button onClick={() => setViewerOpen(true)} className="block w-full max-w-[280px] overflow-hidden rounded-[20px] border border-ink-100 bg-ink-100 text-left" title="Open image">
           {previewUrl
             ? <img src={previewUrl} alt={f.name} className="max-h-72 w-full object-cover" />
             : <span className="flex h-40 items-center justify-center text-ink-400"><FileImage className="h-8 w-8" /></span>}
@@ -628,7 +628,7 @@ function MessageAttachment({ fileId }: { fileId: string }) {
     : f.mimeType.includes("presentation") || /\.(pptx?|odp)$/i.test(f.name) ? "text-orange-600 bg-orange-50"
     : "text-sky-600 bg-sky-50";
   return (
-    <div className="w-[280px] max-w-full overflow-hidden rounded-[20px] border border-ink-100 bg-white text-ink-900 shadow-sm">
+    <div className="w-full max-w-[280px] overflow-hidden rounded-[20px] border border-ink-100 bg-white text-ink-900 shadow-sm">
       {isPdf && (
         <button onClick={() => setViewerOpen(true)} className="relative block h-32 w-full overflow-hidden bg-ink-50" title="Preview PDF">
           {previewUrl

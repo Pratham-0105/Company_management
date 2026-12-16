@@ -190,7 +190,7 @@ export function AppLayout() {
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col pb-16 lg:pb-0">
         <header className="sticky top-0 z-40 border-b border-ink-200 bg-white/90 backdrop-blur">
           <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
             <button className="rounded-lg p-2 text-ink-600 hover:bg-ink-100 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
@@ -276,7 +276,7 @@ export function AppLayout() {
           </form>
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pt-6 pb-20 sm:px-6 lg:pb-6">
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6">
           <Outlet />
         </main>
         <footer className="px-6 pb-6 text-center text-[11px] text-ink-400">

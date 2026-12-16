@@ -105,6 +105,16 @@ meetingIntegrationsRouter.get("/google/callback", asyncHandler(async (req, res) 
       expiresAt: new Date(Date.now() + (tokens.expires_in ?? 3600) * 1000),
       scopes: tokens.scope ?? "",
     });
+    // Successful Google connection proves this workspace user is already on the
+    // test-user allowlist (Testing mode) — auto-clear them from the admin checklist.
+    try {
+      const { User } = await import("../../models/User.js");
+      const { CompanySettings } = await import("../../models/System.js");
+      const wsUser = await User.findById(userId).select("email").lean();
+      if (wsUser?.email) {
+        await CompanySettings.updateOne({ key: "company" }, { $addToSet: { googleTestUsersConfirmed: wsUser.email.toLowerCase() } }, { upsert: true });
+      }
+    } catch { /* checklist bookkeeping is best-effort */ }
     res.redirect(`${env.frontendOrigins[0]}/calendar?connected=google`);
   } catch (e) {
     fail(e instanceof Error ? e.message : "callback failed");

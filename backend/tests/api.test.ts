@@ -772,6 +772,9 @@ test("critical scenarios (sequential)", async (t) => {
       const status = await engAgent.get("/api/calendar/integrations/status");
       assert.equal(status.body.data.google.connected, true);
       assert.equal(status.body.data.google.email, "eng@example.com");
+      // Successful connection auto-marks the workspace email in the confirmed test-users checklist.
+      const settingsDoc = await CompanySettings.findOne({ key: "company" }).lean();
+      assert.ok((settingsDoc?.googleTestUsersConfirmed ?? []).includes("eng@test.local"));
       const created = await engAgent.post("/api/meetings").set(CSRF).send({
         title: "Eng meet", startAt: new Date(Date.now() + 3600_000).toISOString(), endAt: new Date(Date.now() + 7200_000).toISOString(),
         meetingType: "google-meet", participantIds: [S.users.sales],

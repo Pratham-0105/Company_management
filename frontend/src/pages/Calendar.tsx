@@ -67,7 +67,7 @@ function MeetingFormModal({ open, onClose, editing, initialDate, integrationStat
       return { title: editing.title, description: editing.description, date: s.date, startTime: s.time, endTime: e.time, timezone: editing.timezone, meetingType: editing.meetingType as "zoom" | "google-meet", location: editing.location, project: editing.project ?? "" };
     }
     const base = initialDate ?? toInputDate(new Date().toISOString());
-    return { title: "", description: "", date: base, startTime: "10:00", endTime: "11:00", timezone: browserTz, meetingType: "google-meet" as const, location: "", project: "" };
+    return { title: "", description: "", date: base, startTime: "10:00", endTime: "11:00", timezone: browserTz, meetingType: "zoom" as const, location: "", project: "" };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing?.id, initialDate]);
   const { register, handleSubmit, reset, watch, formState: { errors, isSubmitting } } = useForm<z.infer<typeof meetingSchema>>({
@@ -327,7 +327,7 @@ export default function CalendarPage() {
 
       <div className="card mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <span className="flex items-center gap-2 text-sm font-medium text-ink-900"><Video className="h-4 w-4 text-brand-600" />Your meeting accounts</span>
-        {(["google", "zoom"] as const).map((provider) => {
+        {(["zoom", "google"] as const).map((provider) => {
           const st = provider === "google" ? connQ.data?.google : connQ.data?.zoom;
           const label = provider === "google" ? "Google" : "Zoom";
           return st?.connected ? (

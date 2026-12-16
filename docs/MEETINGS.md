@@ -41,6 +41,20 @@ The OAuth client you created for Drive storage can be reused — just add the Ca
   hasn't connected — links then are created on the central account. Per-user connections
   always take precedence.
 
+## Zoom (default provider): central Server-to-Server setup (real links, 10 min)
+Zoom is the default meeting option in the schedule form. The simplest real-link path is a
+**company Zoom account + Server-to-Server OAuth app** (meetings are created on that Zoom
+account; participants join via the emailed link with no Zoom account needed):
+
+1. Create/sign in to a company Zoom account at <https://zoom.us> (free is fine — group meetings capped at 40 min)
+2. <https://marketplace.zoom.us> → **Develop → Build App → Server-to-Server OAuth** → name it `Company Workspace`
+3. **App Credentials** page: copy **Account ID, Client ID, Client Secret**
+4. **Scopes:** add `meeting:write:admin`, `meeting:read:admin`, `user:read:admin` → Continue/Activate
+5. Server env (Render): `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` → redeploy → schedule a Zoom meeting: the link is real and joinable
+6. Per-user Zoom connections (each organizer's own Zoom account) additionally work if a
+   User-Managed OAuth app is configured with the same client credentials — organizer-connected
+   tokens always take precedence over the central account.
+
 ## Test-user listing (Testing mode)
 Google offers **no API** to add OAuth test users, and in Testing status only listed test users
 can consent (refresh tokens also expire after 7 days). The workspace therefore tracks this for you:

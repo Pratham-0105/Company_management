@@ -14,7 +14,7 @@ import { SYSTEM_ROLES, PERMISSIONS } from "../src/lib/permissions.js";
 import { Role, PermissionDoc } from "../src/models/Role.js";
 import { Department } from "../src/models/Organization.js";
 import { User, EmployeeProfile } from "../src/models/User.js";
-import { CompanySettings } from "../src/models/System.js";
+import { CompanySettings, Notification } from "../src/models/System.js";
 import { LocalStorageProvider } from "../src/services/storage/local.js";
 import { initSockets } from "../src/sockets/index.js";
 import { ensureBootstrap } from "../src/lib/bootstrap.js";
@@ -662,7 +662,8 @@ test("critical scenarios (sequential)", async (t) => {
   });
 
   await t.test("email confirmation flow: create-with-password stays invited until verified (single-use), resend is generic", async () => {
-    const created = await superAgent.post("/api/employees").set(CSRF).send({
+    // Created by Admin (not Super Admin) so the Super Admin test-user notification fires.
+    const created = await adminAgent.post("/api/employees").set(CSRF).send({
       email: "mailtest@test.local", password: PW, fullName: "Mail Test", roleId: S.roles.employee,
     });
     assert.equal(created.status, 201, JSON.stringify(created.body));
@@ -684,6 +685,14 @@ test("critical scenarios (sequential)", async (t) => {
     const login = await request(app).post("/api/auth/login").set(CSRF).send({ email: "mailtest@test.local", password: PW });
     assert.equal(login.status, 200);
     assert.ok(login.body.data.user.emailVerifiedAt);
+    // Super Admin got notified to add this email as a Google test user (Testing mode has no API for it)
+    const pendingNotif = await Notification.findOne({ user: S.users.super, type: "google_test_user_pending" }).lean();
+    assert.ok(pendingNotif, "super admin notified about google test user pending");
+    // Admin can mark the email as added via settings; it persists in googleTestUsersConfirmed
+    const patched = await superAgent.patch("/api/admin/settings").set(CSRF).send({ companyName: "Test Co", googleTestUsersConfirmed: ["mailtest@test.local"] });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    const settingsRes = await superAgent.get("/api/admin/settings");
+    assert.ok((settingsRes.body.data.settings.googleTestUsersConfirmed ?? []).includes("mailtest@test.local"));
   });
 
   await t.test("calendar meetings: schedule (zoom placeholder), visibility, RSVP, reschedule, reminder, overview, cancel", async () => {

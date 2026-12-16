@@ -7,7 +7,7 @@ import { z } from "zod";
 import { Activity, CheckCircle2, FolderOpen, HardDrive, ScrollText, Search, Settings2, XCircle } from "lucide-react";
 import { api } from "../../lib/api";
 import { useAuth } from "../../store/AuthContext";
-import type { Paged } from "../../lib/types";
+import type { EmployeeItem, Paged } from "../../lib/types";
 import { errMessage, fileSize, fmtDateTime, titleCase } from "../../lib/utils";
 import { Avatar, Badge, Button, EmptyState, Field, Input, LoadingRows, PageHeader, Select, StatCard, Textarea, toast } from "../../components/ui";
 
@@ -219,6 +219,7 @@ const settingsSchema = z.object({
 interface CompanySettingsData {
   companyName: string; logoUrl: string; supportEmail: string; uploadMaxMb: number; storageQuotaBytes: number;
   messageEditWindowMinutes: number; allowGoogleLogin: boolean; requireInviteApproval: boolean; fileRetentionDays: number;
+  googleTestUsersConfirmed?: string[]; googleOauthPublishingStatus?: string;
 }
 interface IntegrationItem { provider: string; label: string; enabled: boolean; configured: boolean; status: string; detail: string }
 
@@ -226,6 +227,21 @@ export function AdminSettings() {
   const queryClient = useQueryClient();
   const settingsQ = useQuery({ queryKey: ["admin-settings"], queryFn: () => api.get<{ settings: CompanySettingsData }>("/api/admin/settings") });
   const integrationsQ = useQuery({ queryKey: ["integrations"], queryFn: () => api.get<IntegrationItem[]>("/api/admin/integrations") });
+  const employeesQ = useQuery({ queryKey: ["employees-for-google-checklist"], queryFn: () => api.get<Paged<EmployeeItem>>("/api/employees?limit=200") });
+  const confirmedTestUsers = new Set((settingsQ.data?.settings.googleTestUsersConfirmed ?? []).map((e) => e.toLowerCase()));
+  const pendingTestUsers = (employeesQ.data?.items ?? []).filter((e) => ["active", "invited"].includes(e.status) && !confirmedTestUsers.has(e.email.toLowerCase()));
+  const markTestUserAdded = async (email: string) => {
+    const current = settingsQ.data?.settings;
+    if (!current) return;
+    try {
+      await api.patch("/api/admin/settings", {
+        companyName: current.companyName,
+        googleTestUsersConfirmed: [...new Set([...(current.googleTestUsersConfirmed ?? []), email.toLowerCase()])],
+      });
+      toast(`Marked ${email} as added in Google.`);
+      queryClient.invalidateQueries({ queryKey: ["admin-settings"] });
+    } catch (e) { toast(errMessage(e), "error"); }
+  };
   const [testing, setTesting] = useState<string | null>(null);
   const { register, handleSubmit, setValue, formState: { isSubmitting } } = useForm<z.infer<typeof settingsSchema>>({ resolver: zodResolver(settingsSchema) });
 
@@ -319,6 +335,39 @@ export function AdminSettings() {
           </ul>
         )}
       </section>
+      {settingsQ.data?.settings.googleOauthPublishingStatus !== "production" && (
+        <section className="card p-5 sm:p-6">
+          <h3 className="mb-1 text-base font-semibold text-ink-950">Google test users checklist</h3>
+          <p className="mb-3 text-[13px] leading-relaxed text-ink-500">
+            While the Google OAuth app is in <b className="font-medium text-ink-700">Testing</b> mode, Google offers no API to add test users —
+            each workspace user must be added manually in Google Cloud Console, otherwise their “Connect Google” fails with access blocked.
+            New accounts automatically appear here (and Super Admins get a bell notification). Add the email in Google, then mark it done.
+            Publishing the app (Audience → Publish app) removes this list entirely.
+          </p>
+          <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer" className="text-[13px] font-medium text-brand-700 hover:underline">
+            Open Google Audience page →
+          </a>
+          {employeesQ.isLoading ? <p className="mt-3 text-sm text-ink-400">Loading employees…</p> : pendingTestUsers.length === 0 ? (
+            <p className="mt-3 flex items-center gap-1.5 text-sm font-medium text-emerald-700"><CheckCircle2 className="h-4 w-4" />All workspace users are added as Google test users.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-ink-100">
+              {pendingTestUsers.map((e) => (
+                <li key={e.id} className="flex flex-wrap items-center gap-2.5 py-2.5 text-sm">
+                  <Avatar name={e.fullName} avatarUrl={e.avatarUrl} size="xs" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-ink-900">{e.fullName}</span>
+                    <span className="block truncate text-xs text-ink-400">{e.email} · {titleCase(e.status)}</span>
+                  </span>
+                  <Button variant="secondary" size="sm" onClick={() => void markTestUserAdded(e.email)}>Mark added in Google</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {(settingsQ.data?.settings.googleTestUsersConfirmed ?? []).length > 0 && (
+            <p className="mt-3 text-xs text-ink-400">{(settingsQ.data?.settings.googleTestUsersConfirmed ?? []).length} user(s) marked added: {(settingsQ.data?.settings.googleTestUsersConfirmed ?? []).join(", ")}</p>
+          )}
+        </section>
+      )}
       <div className="hidden"><PageHeader title="" /></div>
     </div>
   );

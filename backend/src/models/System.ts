@@ -76,6 +76,8 @@ const settingsSchema = new Schema({
   allowGoogleLogin: { type: Boolean, default: true },
   requireInviteApproval: { type: Boolean, default: false },
   fileRetentionDays: { type: Number, default: 30 },
+  // Emails an admin has manually added as Google OAuth test users (Testing mode has no API for this).
+  googleTestUsersConfirmed: { type: [String], default: [] },
   updatedAt: { type: Date, default: Date.now },
 });
 export const CompanySettings = model("CompanySettings", settingsSchema);

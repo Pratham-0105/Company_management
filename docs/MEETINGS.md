@@ -41,6 +41,16 @@ The OAuth client you created for Drive storage can be reused — just add the Ca
   hasn't connected — links then are created on the central account. Per-user connections
   always take precedence.
 
+## Test-user listing (Testing mode)
+Google offers **no API** to add OAuth test users, and in Testing status only listed test users
+can consent (refresh tokens also expire after 7 days). The workspace therefore tracks this for you:
+when an employee is created/invited, Super Admins get an in-app notification, and
+**Admin → Settings & Integrations → Google test users checklist** lists every active/invited
+workspace email not yet marked added — add it in Google Auth Platform → Audience → Test users,
+then click **Mark added in Google** (stored in `companySettings.googleTestUsersConfirmed`).
+**Publishing the app** (Audience → Publish app, after completing Branding) removes the list
+requirement entirely — any Google user can connect (unverified-app warning, 100-user lifetime cap).
+
 ## Notes
 - Rescheduling/cancelling syncs to the provider when the organizer is connected
   (Zoom PATCH/DELETE, Calendar PATCH/DELETE with `sendUpdates=all`).

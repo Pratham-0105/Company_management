@@ -61,6 +61,7 @@ export const env = {
     clientSecret: process.env.GOOGLE_CALENDAR_CLIENT_SECRET ?? "",
     refreshToken: process.env.GOOGLE_CALENDAR_REFRESH_TOKEN ?? "",
   },
+  googleOauthPublishingStatus: (process.env.GOOGLE_OAUTH_PUBLISHING_STATUS ?? "testing").toLowerCase(),
   googleDrive: {
     clientId: process.env.GOOGLE_DRIVE_CLIENT_ID ?? "",
     clientSecret: process.env.GOOGLE_DRIVE_CLIENT_SECRET ?? "",

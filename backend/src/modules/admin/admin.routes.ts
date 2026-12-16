@@ -74,6 +74,7 @@ const settingsSchema = z.object({
   storageQuotaBytes: z.number().int().min(0).optional(), messageEditWindowMinutes: z.number().int().min(0).max(1440).optional(),
   allowGoogleLogin: z.boolean().optional(), requireInviteApproval: z.boolean().optional(),
   fileRetentionDays: z.number().int().min(1).max(3650).optional(),
+  googleTestUsersConfirmed: z.array(z.string().email().max(255)).max(500).optional(),
 });
 export async function getSettings() {
   let s = await CompanySettings.findOne({ key: "company" }).lean();
@@ -88,7 +89,8 @@ const serSettings = (s: any) => ({
   uploadMaxMb: s.uploadMaxMb, storageQuotaBytes: s.storageQuotaBytes ?? 0,
   messageEditWindowMinutes: s.messageEditWindowMinutes ?? 15,
   allowGoogleLogin: s.allowGoogleLogin ?? true, requireInviteApproval: !!s.requireInviteApproval,
-  fileRetentionDays: s.fileRetentionDays ?? 30, updatedAt: s.updatedAt,
+  fileRetentionDays: s.fileRetentionDays ?? 30, googleTestUsersConfirmed: s.googleTestUsersConfirmed ?? [],
+  googleOauthPublishingStatus: env.googleOauthPublishingStatus, updatedAt: s.updatedAt,
 });
 adminRouter.get("/settings", requirePermission("settings.manage"), asyncHandler(async (_req, res) => {
   ok(res, { settings: serSettings(await getSettings()) });

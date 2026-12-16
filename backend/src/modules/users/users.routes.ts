@@ -7,7 +7,7 @@ import { serializeUser } from "../../lib/context.js";
 import { auditFor } from "../../lib/audit.js";
 import { badRequest, conflict, forbidden, notFound, ok, paginated, pageParams, asyncHandler } from "../../lib/errors.js";
 import { hasPermission, isSuperAdmin, type AuthUserContext } from "../../lib/permissions.js";
-import { notify } from "../../lib/notify.js";
+import { notify, notifyMany } from "../../lib/notify.js";
 import { authenticate, requirePermission } from "../../middleware/auth.js";
 import { EmailVerificationToken, EmployeeProfile, Invitation, Session, User, USER_STATUSES } from "../../models/User.js";
 import { sendEmailVerification, sendInvitationEmail } from "../../lib/mail.js";
@@ -48,6 +48,23 @@ const createSchema = z.object({
   bio: z.string().max(2000).optional(),
   timezone: z.string().max(60).optional(),
 });
+
+/** Google has no API for OAuth test users (Testing mode): notify Super Admins to add the new email in Google Console. */
+async function notifyGoogleTestUserPending(email: string, fullName: string, actorId: string) {
+  if (env.googleOauthPublishingStatus === "production") return;
+  try {
+    const superRole = await Role.findOne({ code: "super_admin" }).select("_id").lean();
+    if (!superRole) return;
+    const admins = await User.find({ role: superRole._id, status: "active", _id: { $ne: actorId } }).select("_id").lean();
+    if (!admins.length) return;
+    await notifyMany(admins.map((a) => String(a._id)), {
+      type: "google_test_user_pending",
+      title: "Add Google test user",
+      body: `${fullName} (${email}) joined the workspace — add this email in Google Cloud Console (Google Auth Platform → Audience → Test users) so they can connect Google Calendar/Drive.`,
+      actor: actorId, entityType: "user",
+    });
+  } catch (e) { console.error("[notify] google test user pending failed:", e); }
+}
 
 async function createInvitationRecord(email: string, data: any, invitedBy: string) {
   const token = randomToken();
@@ -171,6 +188,7 @@ usersRouter.post("/", requirePermission("users.create"), asyncHandler(async (req
     emailed = (await sendEmailVerification({ email: data.email.toLowerCase(), name: data.fullName, token: verificationToken })).sent;
   }
   await auditFor(req, data.invite && !data.password ? "employee.invited" : "employee.created", "User", user._id, { email: data.email, role: role.code });
+  await notifyGoogleTestUserPending(data.email.toLowerCase(), data.fullName, req.auth!.id);
   ok(res, {
     user: await serializeUser(String(user._id)),
     inviteToken,
@@ -196,6 +214,7 @@ usersRouter.post("/invitations", requirePermission("users.invite"), asyncHandler
   const inviterProfile = await EmployeeProfile.findOne({ user: req.auth!.id }).select("fullName").lean();
   const emailed = (await sendInvitationEmail({ email: data.email.toLowerCase(), name: data.fullName, inviterName: inviterProfile?.fullName, acceptUrl })).sent;
   await auditFor(req, "employee.invited", "Invitation", invite._id, { email: data.email, emailed });
+  await notifyGoogleTestUserPending(data.email.toLowerCase(), data.fullName, req.auth!.id);
   ok(res, { invitationId: String(invite._id), inviteToken: token, expiresAt: invite.expiresAt, acceptUrl, emailed }, 201);
 }));
 usersRouter.delete("/invitations/:id", requirePermission("users.invite"), asyncHandler(async (req, res) => {

@@ -217,7 +217,7 @@ export default function CalendarPage() {
   const queryClient = useQueryClient();
   const today = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }, []);
   const [monthCursor, setMonthCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
-  const [view, setView] = useState<"month" | "agenda">("month");
+  const [view, setView] = useState<"month" | "agenda">(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "agenda" : "month"));
   const [selectedDate, setSelectedDate] = useState<string>(toInputDate(today.toISOString()));
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<MeetingItem | null>(null);
@@ -360,7 +360,7 @@ export default function CalendarPage() {
                       key === selectedDate ? "border-brand-500 bg-brand-50/70" : "border-ink-100 hover:border-ink-200",
                       !inMonth && "opacity-40", isToday && key !== selectedDate && "border-brand-300")}>
                     <span className={cn("text-xs font-medium", isToday ? "text-brand-700" : "text-ink-600")}>{d.getDate()}</span>
-                    <span className="mt-1 block space-y-1">
+                    <span className="mt-1 hidden space-y-1 min-[480px]:block">
                       {dayItemsList.slice(0, 3).map((it) => (
                         <span key={`${it.kind}-${it.id}`} className={cn("block truncate rounded px-1.5 py-0.5 text-[10px] font-medium",
                           it.kind === "meeting" ? "bg-brand-100 text-brand-800" : it.kind === "task" ? (it.overdue ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800") : "bg-violet-100 text-violet-800")}>
@@ -368,6 +368,11 @@ export default function CalendarPage() {
                         </span>
                       ))}
                       {dayItemsList.length > 3 && <span className="block px-1 text-[10px] text-ink-400">+{dayItemsList.length - 3} more</span>}
+                    </span>
+                    <span className="mt-1.5 flex gap-1 min-[480px]:hidden">
+                      {dayItemsList.slice(0, 3).map((it) => (
+                        <span key={`dot-${it.kind}-${it.id}`} className={cn("h-1.5 w-1.5 rounded-full", it.kind === "meeting" ? "bg-brand-500" : it.kind === "task" ? (it.overdue ? "bg-red-500" : "bg-amber-500") : "bg-violet-500")} />
+                      ))}
                     </span>
                   </button>
                 );

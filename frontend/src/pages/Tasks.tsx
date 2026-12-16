@@ -219,7 +219,32 @@ export default function TasksPage({ defaultScope = "all" }: { defaultScope?: "my
         <div className="card"><EmptyState icon={<List className="h-6 w-6" />} title="No tasks here" description="Try a different filter, or create a task to get started." action={hasPermission("tasks.create") ? <Button onClick={() => setCreateOpen(true)}><Plus className="h-4 w-4" />New task</Button> : undefined} /></div>
       ) : view === "list" ? (
         <div className="card overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile: card list (no sideways-scrolling table) */}
+          <div className="divide-y divide-ink-100 md:hidden">
+            {tasks.map((t) => (
+              <button key={t.id} onClick={() => navigate(`/tasks/${t.id}`)} className="w-full px-4 py-3.5 text-left active:bg-ink-50">
+                <span className="flex items-start gap-2.5">
+                  <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", t.priority === "urgent" ? "bg-red-500" : t.priority === "high" ? "bg-orange-500" : t.priority === "medium" ? "bg-amber-500" : "bg-ink-300")} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium leading-snug text-ink-900">{t.title}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <Badge tone={t.status === "completed" ? "green" : t.status === "in_progress" || t.status === "in_review" ? "blue" : t.status === "blocked" ? "red" : "gray"}>{titleCase(t.status)}</Badge>
+                      {t.overdue && <Badge tone="red">Overdue</Badge>}
+                      {t.project && <span className="text-[11px] text-ink-400">{t.project.name}</span>}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 -space-x-1.5">
+                    {t.assignees.slice(0, 3).map((a) => <span key={a.id} className="rounded-full ring-2 ring-white"><Avatar name={a.fullName} avatarUrl={a.avatarUrl} size="xs" /></span>)}
+                  </span>
+                </span>
+                <span className={cn("mt-1.5 block pl-4 text-xs", t.overdue ? "font-medium text-red-600" : "text-ink-400")}>
+                  {t.dueDate ? `Due ${fmtDate(t.dueDate)}` : "No due date"}{t.code ? ` · ${t.code}` : ""}
+                </span>
+              </button>
+            ))}
+          </div>
+          {/* Web/desktop: table */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full min-w-[760px]">
               <thead className="border-b border-ink-100 bg-ink-50/60">
                 <tr><th className="th">Task</th><th className="th">Status</th><th className="th">Priority</th><th className="th">Assignees</th><th className="th">Due</th><th className="th">Project</th></tr>
@@ -254,12 +279,12 @@ export default function TasksPage({ defaultScope = "all" }: { defaultScope?: "my
           )}
         </div>
       ) : view === "kanban" ? (
-        <div className="flex gap-3 overflow-x-auto pb-3">
+        <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-3">
           {columns.map((col) => {
             const colTasks = tasks.filter((t) => t.status === col);
             return (
               <div key={col}
-                className="w-[280px] shrink-0 rounded-xl border border-ink-200 bg-ink-100/50 p-2.5"
+                className="w-[85vw] max-w-[300px] shrink-0 snap-start rounded-xl border border-ink-200 bg-ink-100/50 p-2.5 sm:w-[280px]"
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData("text/task-id"); if (id) statusMut.mutate({ id, status: col }); }}>
                 <div className="mb-2 flex items-center justify-between px-1">

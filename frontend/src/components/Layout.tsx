@@ -194,6 +194,10 @@ export function AppLayout() {
         <header className="sticky top-0 z-40 border-b border-ink-200 bg-white/90 backdrop-blur">
           <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
             <button className="rounded-lg p-2 text-ink-600 hover:bg-ink-100 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
+            <span className="flex items-center gap-2 lg:hidden">
+              {branding.data?.logoUrl ? <img src={branding.data.logoUrl} alt="" className="h-7 w-7 rounded-lg object-contain" /> : <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-600 text-[11px] font-bold text-white">CW</span>}
+              <span className="max-w-[130px] truncate text-sm font-semibold text-ink-950">{branding.data?.companyName ?? "Company Workspace"}</span>
+            </span>
             <form
               className="relative hidden max-w-md flex-1 sm:block"
               onSubmit={(e) => { e.preventDefault(); if (searchText.trim()) navigate(`/search?q=${encodeURIComponent(searchText.trim())}`); }}

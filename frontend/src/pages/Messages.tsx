@@ -78,7 +78,7 @@ export default function MessagesPage() {
   });
 
   return (
-    <div className="card flex h-[calc(100vh-170px)] min-h-[480px] overflow-hidden">
+    <div className="card flex h-[calc(100dvh-235px)] min-h-[480px] overflow-hidden lg:h-[calc(100vh-170px)]">
       {/* Left panel */}
       <aside className={cn("w-full shrink-0 flex-col border-r border-ink-100 md:flex md:w-[320px]", selection ? "hidden md:flex" : "flex")}>
         <div className="flex items-center gap-2 border-b border-ink-100 p-3">

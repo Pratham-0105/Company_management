@@ -276,14 +276,39 @@ export function AppLayout() {
           </form>
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6">
+        <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 pt-6 pb-20 sm:px-6 lg:pb-6">
           <Outlet />
         </main>
         <footer className="px-6 pb-6 text-center text-[11px] text-ink-400">
           <Building2 className="mr-1 inline h-3 w-3" />{branding.data?.companyName ?? "Company Workspace"} · Internal use only
         </footer>
       </div>
+
+      {/* Mobile / Android app bottom navigation */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-ink-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden" aria-label="Primary">
+        <div className="flex">
+          <BottomItem to="/" end icon={<LayoutDashboard className="h-5 w-5" />} label="Home" />
+          <BottomItem to="/my-tasks" icon={<ListChecks className="h-5 w-5" />} label="Tasks" />
+          <BottomItem to="/messages" icon={<MessageSquare className="h-5 w-5" />} label="Chat" badge={unreadMessages} />
+          <BottomItem to="/calendar" icon={<CalendarDays className="h-5 w-5" />} label="Calendar" />
+          <button type="button" onClick={() => setMobileOpen(true)} className="relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium text-ink-500">
+            <Menu className="h-5 w-5" />More
+          </button>
+        </div>
+      </nav>
     </div>
+  );
+}
+
+function BottomItem({ to, end, icon, label, badge }: { to: string; end?: boolean; icon: ReactNode; label: string; badge?: number }) {
+  return (
+    <NavLink to={to} end={end} className={({ isActive }) => cn("relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium", isActive ? "text-brand-700" : "text-ink-500 hover:text-ink-800")}>
+      {icon}
+      {label}
+      {!!badge && badge > 0 && (
+        <span className="absolute right-[calc(50%-18px)] top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white">{badge > 9 ? "9+" : badge}</span>
+      )}
+    </NavLink>
   );
 }
 

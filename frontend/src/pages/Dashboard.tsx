@@ -1,9 +1,9 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CalendarClock, CheckCircle2, FolderKanban, FolderOpen, ListChecks, MessageSquare, Plus, Upload, Users } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, FolderKanban, FolderOpen, ListChecks, MessageSquare, Plus, Upload, Users, Video } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../store/AuthContext";
-import type { FileItem, TaskItem } from "../lib/types";
+import type { FileItem, MeetingItem, TaskItem } from "../lib/types";
 import { fmtDate, priorityTone, timeAgo, titleCase, fileSize } from "../lib/utils";
 import { Avatar, Badge, Button, EmptyState, LoadingRows, PageHeader, StatCard } from "../components/ui";
 
@@ -11,6 +11,7 @@ interface DashboardData {
   myTasks: { open: number; dueToday: number; overdue: number; completedThisWeek: number };
   activeProjects: number;
   upcomingDeadlines: TaskItem[];
+  upcomingMeetings?: MeetingItem[];
   recentConversations: { id: string; type: string; name: string; otherUser: any; unreadCount: number; lastMessage: { body: string; createdAt: string } | null }[];
   recentFiles: FileItem[];
   notifications: { id: string; type: string; title: string; body: string; entityType: string; entityId: string; readAt: string | null; createdAt: string }[];
@@ -107,6 +108,30 @@ export default function DashboardPage() {
               ))}
             </ul>
           )}
+          <div className="mt-4 border-t border-ink-100 pt-3">
+            <SectionTitle title="Upcoming meetings" action={<Link to="/calendar" className="text-[13px] font-medium text-brand-700 hover:underline">Calendar</Link>} />
+            {(data.upcomingMeetings ?? []).length === 0 ? (
+              <p className="py-3 text-center text-sm text-ink-400">No meetings scheduled.</p>
+            ) : (
+              <ul className="divide-y divide-ink-100">
+                {(data.upcomingMeetings ?? []).map((m) => (
+                  <li key={m.id} className="flex items-center gap-2.5 py-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700"><Video className="h-4 w-4" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-ink-900">{m.title}</span>
+                      <span className="block text-xs text-ink-400">
+                        {new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: m.timezone }).format(new Date(m.startAt))}
+                        {" · "}{m.meetingType === "zoom" ? "Zoom" : "Google Meet"}
+                      </span>
+                    </span>
+                    {m.meetingLink && (
+                      <a href={m.meetingLink} target="_blank" rel="noopener noreferrer" className="shrink-0 rounded-lg bg-brand-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-brand-700">Join</a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </section>
 
         <section className="card p-4 sm:p-5 lg:col-span-1">

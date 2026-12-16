@@ -47,6 +47,16 @@ export const env = {
     accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "",
     secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "",
   },
+  zoom: {
+    accountId: process.env.ZOOM_ACCOUNT_ID ?? "",
+    clientId: process.env.ZOOM_CLIENT_ID ?? "",
+    clientSecret: process.env.ZOOM_CLIENT_SECRET ?? "",
+  },
+  googleCalendar: {
+    serviceAccountEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? "",
+    privateKey: (process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY ?? "").replace(/\\n/g, "\n"),
+    calendarId: process.env.GOOGLE_CALENDAR_ID ?? "primary",
+  },
   googleDrive: {
     clientId: process.env.GOOGLE_DRIVE_CLIENT_ID ?? "",
     clientSecret: process.env.GOOGLE_DRIVE_CLIENT_SECRET ?? "",

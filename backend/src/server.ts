@@ -37,6 +37,13 @@ async function main() {
   initSockets(server);
   // Google Drive retention: auto-delete Drive-backed files past the retention
   // window (default 60 days, GOOGLE_DRIVE_RETENTION_DAYS=0 disables).
+  // Meeting reminders: participants get email + in-app notification 30 min before start.
+  {
+    const { runMeetingReminders } = await import("./modules/meetings/meetings.service.js");
+    const sweep = () => void runMeetingReminders().catch((e) => console.error("[meetings] reminder sweep failed:", e));
+    setTimeout(sweep, 30_000).unref?.();
+    setInterval(sweep, 15 * 60_000).unref?.();
+  }
   if (env.storageProvider === "google-drive" && env.googleDrive.retentionDays > 0) {
     const { runDriveRetentionSweep } = await import("./modules/files/files.service.js");
     const sweep = () => void runDriveRetentionSweep().catch((e) => console.error("[retention] sweep failed:", e));

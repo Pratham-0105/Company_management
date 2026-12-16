@@ -11,6 +11,8 @@ import { FileRecord } from "../../models/Storage.js";
 import { Task } from "../../models/Work.js";
 import { User, Invitation, EmployeeProfile } from "../../models/User.js";
 import { serializeTask } from "../tasks/tasks.routes.js";
+import { Meeting } from "../../models/Meeting.js";
+import { serializeMeetings, visibleMeetingFilter } from "../meetings/meetings.service.js";
 import { serializeFile } from "../files/files.routes.js";
 import { canAccessFile } from "../files/files.service.js";
 import { Department } from "../../models/Organization.js";
@@ -107,6 +109,9 @@ dashboardRouter.get("/summary", asyncHandler(async (req, res) => {
     myTasks: { open: myOpen, dueToday, overdue, completedThisWeek: completedWeek },
     activeProjects: activeProjectsCount,
     upcomingDeadlines: await serializeTaskList(upcoming),
+    upcomingMeetings: await serializeMeetings(await Meeting.find({
+      $and: [visibleMeetingFilter(ctx), { status: "scheduled", startAt: { $gte: now } }],
+    }).sort({ startAt: 1 }).limit(5).lean()),
     recentConversations,
     recentFiles: populatedRecent.map((f: any) => serializeFile({ ...f, uploadedBy: f.uploadedBy ? { _id: f.uploadedBy._id ?? f.uploadedBy, fullName: f.uploadedBy.email ? fileSummaries.get(String(f.uploadedBy._id ?? f.uploadedBy))?.fullName ?? "" : "", email: f.uploadedBy.email } : null })),
     notifications: notifications.map((n) => ({ id: String(n._id), type: n.type, title: n.title, body: n.body, entityType: n.entityType, entityId: n.entityId, readAt: n.readAt ?? null, createdAt: n.createdAt })),

@@ -9,6 +9,7 @@ import DashboardPage from "./pages/Dashboard";
 import TasksPage from "./pages/Tasks";
 import TaskDetailPage from "./pages/TaskDetail";
 import ProjectsPage, { ProjectDetailPage } from "./pages/Projects";
+import CalendarPage from "./pages/Calendar";
 import MessagesPage from "./pages/Messages";
 import FilesPage from "./pages/Files";
 import KnowledgePage from "./pages/Knowledge";
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="/tasks/:id" element={<TaskDetailPage />} />
         <Route path="/projects" element={<ProjectsPage />} />
         <Route path="/projects/:id" element={<ProjectDetailPage />} />
+        <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/messages" element={<MessagesPage />} />
         <Route path="/channels" element={<Navigate to="/messages?tab=channels" replace />} />
         <Route path="/files" element={<FilesPage />} />

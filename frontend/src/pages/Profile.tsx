@@ -180,6 +180,7 @@ const PREFS: { key: string; label: string; hint: string }[] = [
   { key: "messages", label: "Direct & group messages", hint: "New messages in your conversations." },
   { key: "files", label: "File sharing", hint: "When a file is shared with you." },
   { key: "announcements", label: "Announcements", hint: "Company and department announcements." },
+  { key: "meetings", label: "Meeting invitations & reminders", hint: "Calendar invites, updates, cancellations and 30-min reminders." },
   { key: "email", label: "Email notifications", hint: "Requires configured email infrastructure." },
 ];
 

@@ -27,5 +27,5 @@ export function verifyRefreshToken(token: string) {
   if (p.type !== "refresh") throw new Error("Invalid token type");
   return p;
 }
-export const notificationPrefsDefault = { inApp: true, taskAssigned: true, mentions: true, messages: true, files: true, announcements: true, email: false };
+export const notificationPrefsDefault = { inApp: true, taskAssigned: true, mentions: true, messages: true, files: true, announcements: true, meetings: true, email: false };
 export type { AuthUserContext };

@@ -23,6 +23,7 @@ import { sendMail } from "../src/lib/mail.js";
 import { GoogleDriveStorageProvider } from "../src/services/storage/google-drive.js";
 import { FileRecord } from "../src/models/Storage.js";
 import { runDriveRetentionSweep } from "../src/modules/files/files.service.js";
+import { runMeetingReminders } from "../src/modules/meetings/meetings.service.js";
 
 const TEST_URI = process.env.TEST_MONGODB_URI ?? "mongodb://localhost:27017/company-workspace-test";
 const PW = "TestPass123!";
@@ -625,6 +626,52 @@ test("critical scenarios (sequential)", async (t) => {
     const login = await request(app).post("/api/auth/login").set(CSRF).send({ email: "mailtest@test.local", password: PW });
     assert.equal(login.status, 200);
     assert.ok(login.body.data.user.emailVerifiedAt);
+  });
+
+  await t.test("calendar meetings: schedule (zoom placeholder), visibility, RSVP, reschedule, reminder, overview, cancel", async () => {
+    const start = new Date(Date.now() + 10 * 60_000).toISOString();
+    const end = new Date(Date.now() + 70 * 60_000).toISOString();
+    const created = await headAgent.post("/api/meetings").set(CSRF).send({
+      title: "Sprint planning", startAt: start, endAt: end, timezone: "Asia/Kolkata",
+      meetingType: "zoom", participantIds: [S.users.eng, S.users.sales],
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const meeting = created.body.data.meeting;
+    assert.ok(meeting.meetingLink.startsWith("https://zoom.us/j/"));
+    assert.equal(meeting.linkIsPlaceholder, true); // no Zoom API creds in test env
+    const mid = meeting.id;
+    // Participants can view; outsider guest cannot
+    assert.equal((await salesAgent.get(`/api/meetings/${mid}`)).status, 200);
+    assert.equal((await guestAgent.get(`/api/meetings/${mid}`)).status, 403);
+    // Guest cannot create meetings (no meetings.create permission)
+    assert.equal((await guestAgent.post("/api/meetings").set(CSRF).send({ title: "x", startAt: start, endAt: end, meetingType: "zoom" })).status, 403);
+    // RSVP
+    const rsvp = await engAgent.post(`/api/meetings/${mid}/respond`).set(CSRF).send({ status: "accepted" });
+    assert.equal(rsvp.status, 200);
+    assert.equal(rsvp.body.data.meeting.participants.find((p: any) => p.user.id === S.users.eng)?.responseStatus, "accepted");
+    // Non-organizer participant cannot edit
+    assert.equal((await engAgent.patch(`/api/meetings/${mid}`).set(CSRF).send({ title: "Hijacked" })).status, 403);
+    // Organizer reschedules to +15min from now (inside reminder window)
+    const newStart = new Date(Date.now() + 15 * 60_000).toISOString();
+    const newEnd = new Date(Date.now() + 75 * 60_000).toISOString();
+    const patched = await headAgent.patch(`/api/meetings/${mid}`).set(CSRF).send({ title: "Sprint planning (moved)", startAt: newStart, endAt: newEnd });
+    assert.equal(patched.status, 200, JSON.stringify(patched.body));
+    assert.equal(new Date(patched.body.data.meeting.startAt).getTime(), new Date(newStart).getTime());
+    // Reminder sweep fires once for meetings starting within 30 minutes
+    const first = await runMeetingReminders();
+    assert.ok(first.reminded >= 1);
+    const second = await runMeetingReminders();
+    assert.equal(second.reminded, 0);
+    // Calendar overview includes the meeting
+    const from = new Date(Date.now() - 86400_000).toISOString();
+    const to = new Date(Date.now() + 2 * 86400_000).toISOString();
+    const overview = await headAgent.get(`/api/calendar/overview?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+    assert.equal(overview.status, 200);
+    assert.ok((overview.body.data.meetings ?? []).some((m: any) => m.id === mid));
+    // Cancel by organizer; record remains visible to participants as cancelled
+    assert.equal((await headAgent.delete(`/api/meetings/${mid}`).set(CSRF)).status, 200);
+    const after = await salesAgent.get(`/api/meetings/${mid}`);
+    assert.equal(after.body.data.meeting.status, "cancelled");
   });
 
   await t.test("dashboard + reports endpoints respond for admin; employee reports scoped", async () => {

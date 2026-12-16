@@ -94,6 +94,18 @@ export interface AnnouncementItem {
   id: string; title: string; body: string; author: UserSummary | null;
   audience: string; department: string | null; pinned: boolean; expiresAt: string | null; createdAt: string;
 }
+export interface MeetingParticipant { user: UserSummary; responseStatus: string; respondedAt: string | null }
+export interface MeetingItem {
+  id: string; title: string; description: string;
+  organizer: UserSummary | null;
+  participants: MeetingParticipant[];
+  startAt: string; endAt: string; timezone: string;
+  meetingType: string; meetingLink: string; linkIsPlaceholder: boolean;
+  location: string; project: string | null; status: string;
+  createdAt?: string; updatedAt?: string;
+}
+export interface MilestoneOverviewItem { id: string; title: string; dueDate: string | null; status: string; projectId: string; projectName: string; projectCode: string }
+export interface CalendarOverview { meetings: MeetingItem[]; tasks: TaskItem[]; milestones: MilestoneOverviewItem[]; from: string; to: string }
 export interface Paged<T> { items: T[]; pagination: { page: number; limit: number; total: number; pages: number }; unreadCount?: number }
 export const refId = (v: string | { id: string; name: string } | null | undefined): string | null => {
   if (!v) return null;

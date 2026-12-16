@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Bell, Building2, CheckCheck, ChevronDown, FileText, FolderOpen, Hash, LayoutDashboard, ListChecks,
+  Bell, Building2, CalendarDays, CheckCheck, ChevronDown, FileText, FolderOpen, Hash, LayoutDashboard, ListChecks,
   LogOut, Menu, MessageSquare, PieChart, Search, Settings, ShieldCheck, Users, UserRound, X, FolderKanban,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -137,6 +137,7 @@ export function AppLayout() {
         <NavLink to="/" end className={navItem}><LayoutDashboard className="h-[18px] w-[18px]" />Dashboard</NavLink>
         {hasPermission("tasks.view") && <NavLink to="/my-tasks" className={navItem}><ListChecks className="h-[18px] w-[18px]" />My Tasks</NavLink>}
         {hasPermission("projects.view") && <NavLink to="/projects" className={navItem}><FolderKanban className="h-[18px] w-[18px]" />Projects</NavLink>}
+        {hasPermission("meetings.view") && <NavLink to="/calendar" className={navItem}><CalendarDays className="h-[18px] w-[18px]" />Calendar</NavLink>}
         {hasPermission("messages.send") && (
           <>
             <NavLink to="/messages" className={navItem}>

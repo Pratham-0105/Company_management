@@ -175,6 +175,45 @@ export async function sendInvitationEmail(opts: { email: string; name?: string; 
   });
 }
 
+export interface MeetingMailInfo {
+  title: string; startAt: Date | string; endAt: Date | string; timezone?: string;
+  meetingType?: string; meetingLink?: string; organizerName?: string; description?: string;
+}
+
+export async function sendMeetingEmail(opts: {
+  to: string; name: string; action: "invited" | "updated" | "cancelled" | "reminder"; meeting: MeetingMailInfo;
+}): Promise<SendResult> {
+  const company = await companyName();
+  const m = opts.meeting;
+  const tz = m.timezone || "Asia/Kolkata";
+  const fmt = (d: Date | string, opts2: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-IN", { ...opts2, timeZone: tz }).format(new Date(d));
+  const when = `${fmt(m.startAt, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} – ${fmt(m.endAt, { hour: "numeric", minute: "2-digit" })} (${tz.replace("_", " ")})`;
+  const providerLabel = m.meetingType === "zoom" ? "Zoom" : m.meetingType === "google-meet" ? "Google Meet" : "Meeting";
+  const subjects: Record<string, string> = {
+    invited: `Invitation: ${m.title} — ${when}`,
+    updated: `Updated: ${m.title} — ${when}`,
+    cancelled: `Cancelled: ${m.title}`,
+    reminder: `Reminder: ${m.title} starts soon (${when})`,
+  };
+  const intro: Record<string, string> = {
+    invited: `<b>${escapeHtml(m.organizerName ?? "A colleague")}</b> invited you to a meeting.`,
+    updated: `<b>${escapeHtml(m.organizerName ?? "The organizer")}</b> updated this meeting — note the new time/details below.`,
+    cancelled: `<b>${escapeHtml(m.organizerName ?? "The organizer")}</b> cancelled this meeting.`,
+    reminder: `This meeting starts shortly.`,
+  };
+  const details = `<p><b>${escapeHtml(m.title)}</b></p><p>🗓 ${escapeHtml(when)}<br>📹 ${escapeHtml(providerLabel)}${m.description ? `<br>📝 ${escapeHtml(m.description)}` : ""}</p>`;
+  const buttonText = opts.action === "cancelled" ? "Open Company Workspace" : `Join on ${providerLabel}`;
+  const buttonUrl = opts.action === "cancelled" || !m.meetingLink ? `${env.frontendUrl}/calendar` : m.meetingLink;
+  const first = escapeHtml((opts.name || "there").split(" ")[0]);
+  return sendMail({
+    to: opts.to,
+    subject: subjects[opts.action],
+    text: `Hello ${opts.name},\n\n${intro[opts.action].replace(/<[^>]+>/g, "")}\n\n${m.title}\nWhen: ${when}\nWhere: ${providerLabel}${m.meetingLink && opts.action !== "cancelled" ? `\nJoin: ${m.meetingLink}` : ""}\n\nManage it in ${company} Calendar: ${env.frontendUrl}/calendar`,
+    html: layout(subjects[opts.action].split(":")[0] + ": " + m.title, `<p>Hi ${first},</p><p>${intro[opts.action]}</p>${details}`, buttonText, buttonUrl, company),
+  });
+}
+
 export async function sendWelcomeEmail(opts: { email: string; name: string }): Promise<SendResult> {
   const company = await companyName();
   const first = escapeHtml((opts.name || "there").split(" ")[0]);

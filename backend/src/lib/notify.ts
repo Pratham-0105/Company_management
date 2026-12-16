@@ -5,7 +5,7 @@ import { emitToUser } from "./realtime.js";
 interface NotifyOpts {
   type: string; title: string; body?: string; actor?: string | null;
   entityType?: string; entityId?: string | unknown;
-  prefKey?: "taskAssigned" | "mentions" | "messages" | "files" | "announcements";
+  prefKey?: "taskAssigned" | "mentions" | "messages" | "files" | "announcements" | "meetings";
 }
 export async function notify(userId: string, opts: NotifyOpts) {
   if (opts.actor && String(opts.actor) === String(userId)) return null;

@@ -37,6 +37,10 @@ export const PERMISSIONS = [
   { code: "knowledge.update", label: "Edit documents", group: "Knowledge" },
   { code: "knowledge.delete", label: "Delete documents", group: "Knowledge" },
   { code: "announcements.manage", label: "Manage announcements", group: "Knowledge" },
+  { code: "meetings.view", label: "View meetings", group: "Calendar" },
+  { code: "meetings.create", label: "Schedule meetings", group: "Calendar" },
+  { code: "meetings.update", label: "Reschedule / respond to meetings", group: "Calendar" },
+  { code: "meetings.delete", label: "Cancel meetings", group: "Calendar" },
   { code: "reports.view", label: "View reports & analytics", group: "Reports" },
   { code: "audit.view", label: "View audit logs", group: "Security" },
   { code: "settings.manage", label: "Manage company settings", group: "Security" },
@@ -57,27 +61,27 @@ export const SYSTEM_ROLES: RoleSeed[] = [
   {
     code: "admin", name: "Admin", description: "Manages employees, projects and company areas (cannot create Super Admins or change roles)",
     privilegeLevel: 80, isSystem: true,
-    permissions: pick("users.view", "users.create", "users.update", "users.deactivate", "users.invite", "roles.view", "departments.view", "departments.manage", "teams.manage", "designations.manage", "projects.view", "projects.create", "projects.update", "projects.delete", "projects.manage_members", "tasks.view", "tasks.create", "tasks.assign", "tasks.update", "tasks.delete", "tasks.comment", "files.view", "files.upload", "files.download", "files.delete", "files.share", "channels.view", "channels.create", "channels.manage", "messages.send", "messages.moderate", "knowledge.view", "knowledge.create", "knowledge.update", "knowledge.delete", "announcements.manage", "reports.view", "audit.view", "storage.view"),
+    permissions: pick("users.view", "users.create", "users.update", "users.deactivate", "users.invite", "roles.view", "departments.view", "departments.manage", "teams.manage", "designations.manage", "projects.view", "projects.create", "projects.update", "projects.delete", "projects.manage_members", "tasks.view", "tasks.create", "tasks.assign", "tasks.update", "tasks.delete", "tasks.comment", "files.view", "files.upload", "files.download", "files.delete", "files.share", "channels.view", "channels.create", "channels.manage", "messages.send", "messages.moderate", "knowledge.view", "knowledge.create", "knowledge.update", "knowledge.delete", "announcements.manage", "meetings.view", "meetings.create", "meetings.update", "meetings.delete", "reports.view", "audit.view", "storage.view"),
   },
   {
     code: "department_head", name: "Department Head", description: "Manages their department's people, projects and tasks",
     privilegeLevel: 60, isSystem: true,
-    permissions: pick("users.view", "departments.view", "projects.view", "projects.create", "projects.update", "projects.manage_members", "tasks.view", "tasks.create", "tasks.assign", "tasks.update", "tasks.comment", "files.view", "files.upload", "files.download", "files.share", "channels.view", "channels.create", "messages.send", "knowledge.view", "knowledge.create", "knowledge.update", "reports.view"),
+    permissions: pick("users.view", "departments.view", "projects.view", "projects.create", "projects.update", "projects.manage_members", "tasks.view", "tasks.create", "tasks.assign", "tasks.update", "tasks.comment", "files.view", "files.upload", "files.download", "files.share", "channels.view", "channels.create", "messages.send", "knowledge.view", "knowledge.create", "knowledge.update", "meetings.view", "meetings.create", "meetings.update", "reports.view"),
   },
   {
     code: "team_leader", name: "Team Leader", description: "Leads an assigned team",
     privilegeLevel: 40, isSystem: true,
-    permissions: pick("users.view", "departments.view", "projects.view", "projects.create", "projects.update", "tasks.view", "tasks.create", "tasks.assign", "tasks.update", "tasks.comment", "files.view", "files.upload", "files.download", "channels.view", "channels.create", "messages.send", "knowledge.view", "knowledge.create"),
+    permissions: pick("users.view", "departments.view", "projects.view", "projects.create", "projects.update", "tasks.view", "tasks.create", "tasks.assign", "tasks.update", "tasks.comment", "files.view", "files.upload", "files.download", "channels.view", "channels.create", "messages.send", "knowledge.view", "knowledge.create", "meetings.view", "meetings.create", "meetings.update"),
   },
   {
     code: "employee", name: "Employee", description: "Standard employee access to assigned work",
     privilegeLevel: 20, isSystem: true,
-    permissions: pick("departments.view", "projects.view", "tasks.view", "tasks.create", "tasks.comment", "files.view", "files.upload", "files.download", "channels.view", "messages.send", "knowledge.view", "knowledge.create"),
+    permissions: pick("departments.view", "projects.view", "tasks.view", "tasks.create", "tasks.comment", "files.view", "files.upload", "files.download", "channels.view", "messages.send", "knowledge.view", "knowledge.create", "meetings.view", "meetings.create", "meetings.update"),
   },
   {
     code: "guest", name: "Guest / External Collaborator", description: "Restricted to explicitly shared resources only",
     privilegeLevel: 10, isSystem: true,
-    permissions: pick("projects.view", "tasks.view", "files.view", "files.download", "channels.view", "messages.send", "knowledge.view"),
+    permissions: pick("projects.view", "tasks.view", "files.view", "files.download", "channels.view", "messages.send", "knowledge.view", "meetings.view"),
   },
 ];
 

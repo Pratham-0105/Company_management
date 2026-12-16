@@ -20,6 +20,7 @@ import { communicationRouter } from "./modules/communication/communication.route
 import { dashboardRouter } from "./modules/dashboard/dashboard.routes.js";
 import { filesRouter, foldersRouter, storageRouter } from "./modules/files/files.routes.js";
 import { announcementsRouter, knowledgeRouter } from "./modules/knowledge/knowledge.routes.js";
+import { calendarRouter, meetingsRouter } from "./modules/meetings/meetings.routes.js";
 import { notificationsRouter } from "./modules/notifications/notifications.routes.js";
 import { organizationRouter } from "./modules/organization/organization.routes.js";
 import { projectsRouter } from "./modules/projects/projects.routes.js";
@@ -68,6 +69,8 @@ export function createApp() {
   app.use("/api/files", filesRouter);
   app.use("/api/folders", foldersRouter);
   app.use("/api/storage", storageRouter);
+  app.use("/api/meetings", meetingsRouter);
+  app.use("/api/calendar", calendarRouter);
   app.use("/api/notifications", notificationsRouter);
   app.use("/api/knowledge", knowledgeRouter);
   app.use("/api/announcements", announcementsRouter);
